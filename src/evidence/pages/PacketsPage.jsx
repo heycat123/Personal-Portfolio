@@ -1806,7 +1806,7 @@ function PacketArtifactPreviewDialog({
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--lakai-border)] bg-[var(--lakai-surface)] px-3 py-2 text-sm font-semibold text-[var(--lakai-text)] transition hover:bg-[var(--lakai-surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {exportingArtifactId === artifactRecordId(artifact) ? <Loader2 className="animate-spin" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
-              Download ZIP
+              Download artifact
             </button>
             <button
               type="button"
@@ -2468,7 +2468,7 @@ function RequirementEditor({
             className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-md border border-sky-200 bg-white px-2 text-xs font-semibold text-sky-800 transition hover:border-sky-400 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-900/70 dark:bg-sky-950/50 dark:text-sky-100"
           >
             {exportingArtifactId === artifactId ? <Loader2 className="animate-spin" size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
-            Download ZIP
+            Download artifact
           </button>
         </div>
       </div>
@@ -3099,6 +3099,7 @@ export default function PacketsPage() {
     selectedCitation: null,
   });
   const [exportingArtifactId, setExportingArtifactId] = useState(null);
+  const [exportingPacket, setExportingPacket] = useState(false);
 
   useEffect(() => () => {
     if (preview.previewUrl) {
@@ -3472,6 +3473,53 @@ export default function PacketsPage() {
       setState((current) => ({ ...current, error }));
     } finally {
       setExportingArtifactId(null);
+    }
+  }
+
+  async function exportSelectedPacket() {
+    if (!selectedPacket?.packet_id) {
+      return;
+    }
+    const confirmed = window.confirm(
+      'This exports the packet as a ZIP for review. It may include sensitive financial, family, child, employment, tax, banking, debt, business, and private household information. Packet export organizes materials; it does not mean the packet is court-ready, filing-ready, approved, or legally complete. Continue?',
+    );
+    if (!confirmed) {
+      return;
+    }
+    setExportingPacket(true);
+    setState((current) => ({ ...current, error: null, notice: 'Preparing packet export...' }));
+    try {
+      const token = await getAccessToken();
+      const result = await evidenceApi.exportPacket(
+        caseId,
+        selectedPacket.packet_id,
+        { acknowledge_sensitive_export: true },
+        { token },
+      );
+      const blobUrl = window.URL.createObjectURL(result.blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = downloadFileName(result.fileName, `${selectedPacket.name || 'packet'}-export.zip`);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      recordFingerprint(result, 'Packet export');
+      setState((current) => ({
+        ...current,
+        notice: 'Packet export downloaded. Review carefully before sharing, serving, or filing.',
+      }));
+    } catch (error) {
+      const unavailable = error?.status === 404 || error?.status === 405;
+      setState((current) => ({
+        ...current,
+        notice: null,
+        error: unavailable
+          ? new Error('Packet export is not available from the API yet. The export button is ready and will download once the backend packet export endpoint is deployed.')
+          : error,
+      }));
+    } finally {
+      setExportingPacket(false);
     }
   }
 
@@ -4319,6 +4367,16 @@ export default function PacketsPage() {
           description="Track what you have, what still needs attention, and what may not apply."
           actions={(
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={exportSelectedPacket}
+                disabled={exportingPacket}
+                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--lakai-primary)] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--lakai-primary-strong)] disabled:cursor-not-allowed disabled:opacity-60"
+                title="Export this packet as a ZIP for review"
+              >
+                {exportingPacket ? <Loader2 className="animate-spin" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+                {exportingPacket ? 'Preparing export' : 'Export packet'}
+              </button>
               <Link
                 to={evidenceCasePath(activeCase, '/packets')}
                 className="inline-flex min-h-11 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-100 dark:border-gray-700 dark:bg-[#101820] dark:text-gray-100 dark:hover:bg-white/10"
