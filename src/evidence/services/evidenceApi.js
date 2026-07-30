@@ -305,6 +305,11 @@ export const evidenceApi = {
       ),
       { ...options, query: params },
     ),
+  exportPacket: (caseId, packetId, params = {}, options = {}) =>
+    requestBlob(
+      casePath(caseId, `/packets/${encodeURIComponent(packetId)}/export.zip`),
+      { ...options, query: params },
+    ),
   unlinkPacketRequirementDocument: (caseId, packetId, requirementId, linkId, options) =>
     request(casePath(caseId, `/packets/${encodeURIComponent(packetId)}/requirements/${encodeURIComponent(requirementId)}/links/${encodeURIComponent(linkId)}`), {
       ...options,
