@@ -32,6 +32,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import DocumentPreviewPanel from '../components/DocumentPreviewPanel';
 import EmptyState from '../components/EmptyState';
 import ErrorPanel from '../components/ErrorPanel';
+import PacketExportPanel from '../components/PacketExportPanel';
 import PageHeader from '../components/PageHeader';
 import ProgressMeter from '../components/ProgressMeter';
 import RequestFingerprint from '../components/RequestFingerprint';
@@ -44,6 +45,14 @@ import { evidenceApi } from '../services/evidenceApi';
 import { evidenceCasePath } from '../utils/caseRouting';
 import { documentUserStatus } from '../utils/documentStatus';
 import { formatCount, formatDateTime, humanizeKey } from '../utils/formatters';
+import {
+  PACKET_EXPORT_PHASE,
+  assessPacketExportPreflight,
+  assessPacketExportResult,
+  emptyPacketExportState,
+  packetExportStateFromError,
+  preparingPacketExportState,
+} from '../utils/packetExport';
 
 const REQUIREMENT_STATUS_OPTIONS = [
   {
@@ -435,6 +444,44 @@ function requirementAnchorId(requirementId) {
 
 function packetSectionAnchorId(group) {
   return `packet-section-${String(group || 'section').replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+}
+
+function packetExportRevision(packet) {
+  if (!packet) {
+    return '';
+  }
+  return JSON.stringify({
+    packetId: packet.packet_id,
+    status: packet.status,
+    updatedAt: packet.updated_at,
+    requirements: (packet.requirements || []).map((requirement) => ({
+      id: requirement.requirement_id,
+      status: requirement.status,
+      note: requirement.user_note,
+      attentionReason: requirement.attention_reason,
+      updatedAt: requirement.updated_at,
+      links: (requirement.links || []).map((link) => ({
+        id: linkRecordId(link),
+        folderId: linkFolderId(link),
+        fileId: documentFileId(link.document || link),
+        updatedAt: link.updated_at,
+      })),
+      folders: (requirement.user_folders || []).map((folder) => ({
+        id: packetFolderId(folder),
+        parentId: packetFolderParentId(folder),
+        label: folder.label,
+        description: folder.description,
+        status: folder.status,
+        updatedAt: folder.updated_at,
+      })),
+      artifacts: (requirement.artifacts || requirement.generated_artifacts || []).map((artifact) => ({
+        id: artifactRecordId(artifact),
+        folderId: artifactFolderId(artifact),
+        title: artifact.title,
+        updatedAt: artifact.updated_at,
+      })),
+    })),
+  });
 }
 
 function packetSectionShortLabel(group) {
@@ -3099,13 +3146,42 @@ export default function PacketsPage() {
     selectedCitation: null,
   });
   const [exportingArtifactId, setExportingArtifactId] = useState(null);
-  const [exportingPacket, setExportingPacket] = useState(false);
+  const [packetExport, setPacketExport] = useState(emptyPacketExportState);
+  const packetExportRequestRef = useRef({
+    requestId: 0,
+    controller: null,
+    packetId: null,
+  });
+  const exportingPacket = packetExport.phase === PACKET_EXPORT_PHASE.PREPARING;
+  const currentPacketExportRevision = useMemo(
+    () => packetExportRevision(state.packet),
+    [state.packet],
+  );
 
   useEffect(() => () => {
     if (preview.previewUrl) {
       URL.revokeObjectURL(preview.previewUrl);
     }
   }, [preview.previewUrl]);
+
+  useEffect(() => () => {
+    if (packetExport.downloadUrl) {
+      URL.revokeObjectURL(packetExport.downloadUrl);
+    }
+  }, [packetExport.downloadUrl]);
+
+  useEffect(() => {
+    packetExportRequestRef.current.controller?.abort();
+    packetExportRequestRef.current = {
+      requestId: packetExportRequestRef.current.requestId + 1,
+      controller: null,
+      packetId: null,
+    };
+    setPacketExport(emptyPacketExportState());
+    return () => {
+      packetExportRequestRef.current.controller?.abort();
+    };
+  }, [caseId, currentPacketExportRevision, packetId]);
 
   useEffect(() => {
     if (!documentPicker.open || documentPicker.mode !== 'existing') {
@@ -3476,51 +3552,112 @@ export default function PacketsPage() {
     }
   }
 
-  async function exportSelectedPacket() {
+  async function exportSelectedPacket({ skipConfirmation = false } = {}) {
     if (!selectedPacket?.packet_id) {
       return;
     }
-    const confirmed = window.confirm(
-      'This exports the packet as a ZIP for review. It may include sensitive financial, family, child, employment, tax, banking, debt, business, and private household information. Packet export organizes materials; it does not mean the packet is court-ready, filing-ready, approved, or legally complete. Continue?',
-    );
-    if (!confirmed) {
+    if (packetExportRequestRef.current.controller) {
       return;
     }
-    setExportingPacket(true);
-    setState((current) => ({ ...current, error: null, notice: 'Preparing packet export...' }));
+    if (!skipConfirmation) {
+      const confirmed = window.confirm(
+        'This exports the packet as a ZIP for review. It may include sensitive financial, family, child, employment, tax, banking, debt, business, and private household information. Review the ZIP carefully before sharing, serving, or filing. Continue?',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    const requestId = packetExportRequestRef.current.requestId + 1;
+    const controller = new AbortController();
+    const requestedPacketId = selectedPacket.packet_id;
+    packetExportRequestRef.current = {
+      requestId,
+      controller,
+      packetId: requestedPacketId,
+    };
+    setPacketExport(preparingPacketExportState());
+    setState((current) => ({ ...current, error: null, notice: null }));
     try {
       const token = await getAccessToken();
+      const preflightResult = await evidenceApi.getPacketExportPreflight(
+        caseId,
+        selectedPacket.packet_id,
+        { token, signal: controller.signal },
+      );
+      if (
+        packetExportRequestRef.current.requestId !== requestId
+        || packetExportRequestRef.current.packetId !== requestedPacketId
+      ) {
+        return;
+      }
+      recordFingerprint(preflightResult, 'Packet export preflight');
+      const preflightAssessment = assessPacketExportPreflight(preflightResult.data);
+      if (!preflightAssessment.canExport) {
+        setPacketExport(preflightAssessment);
+        return;
+      }
+      setPacketExport(preflightAssessment);
       const result = await evidenceApi.exportPacket(
         caseId,
         selectedPacket.packet_id,
         { acknowledge_sensitive_export: true },
-        { token },
+        { token, signal: controller.signal },
       );
-      const blobUrl = window.URL.createObjectURL(result.blob);
-      const anchor = document.createElement('a');
-      anchor.href = blobUrl;
-      anchor.download = downloadFileName(result.fileName, `${selectedPacket.name || 'packet'}-export.zip`);
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.URL.revokeObjectURL(blobUrl);
+      if (
+        packetExportRequestRef.current.requestId !== requestId
+        || packetExportRequestRef.current.packetId !== requestedPacketId
+      ) {
+        return;
+      }
       recordFingerprint(result, 'Packet export');
-      setState((current) => ({
-        ...current,
-        notice: 'Packet export downloaded. Review carefully before sharing, serving, or filing.',
-      }));
+      const assessment = await assessPacketExportResult(result, preflightAssessment.summary);
+      if (!assessment.canDownload) {
+        setPacketExport(assessment);
+        return;
+      }
+      setPacketExport({
+        ...assessment,
+        downloadUrl: window.URL.createObjectURL(result.blob),
+        fileName: downloadFileName(result.fileName, `${selectedPacket.name || 'packet'}-export.zip`),
+      });
     } catch (error) {
-      const unavailable = error?.status === 404 || error?.status === 405;
-      setState((current) => ({
-        ...current,
-        notice: null,
-        error: unavailable
-          ? new Error('Packet export is not available from the API yet. The export button is ready and will download once the backend packet export endpoint is deployed.')
-          : error,
-      }));
+      if (
+        controller.signal.aborted
+        || packetExportRequestRef.current.requestId !== requestId
+        || packetExportRequestRef.current.packetId !== requestedPacketId
+      ) {
+        return;
+      }
+      setPacketExport(packetExportStateFromError(error));
     } finally {
-      setExportingPacket(false);
+      if (packetExportRequestRef.current.requestId === requestId) {
+        packetExportRequestRef.current = {
+          requestId,
+          controller: null,
+          packetId: requestedPacketId,
+        };
+      }
     }
+  }
+
+  function downloadPreparedPacket() {
+    if (!packetExport.downloadUrl) {
+      return;
+    }
+    const anchor = document.createElement('a');
+    anchor.href = packetExport.downloadUrl;
+    anchor.download = packetExport.fileName || `${selectedPacket?.name || 'packet'}-export.zip`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+
+  function reviewAffectedPacketExportItems() {
+    const affectedName = (packetExport.issues || [])
+      .map((issue) => String(issue?.display_name || '').trim())
+      .find(Boolean);
+    const query = affectedName ? `?q=${encodeURIComponent(affectedName)}` : '';
+    navigate(evidenceCasePath(caseId, `/documents${query}`));
   }
 
   async function previewPacketDocument(document, link = null) {
@@ -4369,12 +4506,13 @@ export default function PacketsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={exportSelectedPacket}
+                onClick={() => exportSelectedPacket()}
                 disabled={exportingPacket}
-                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--lakai-primary)] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--lakai-primary-strong)] disabled:cursor-not-allowed disabled:opacity-60"
+                aria-busy={exportingPacket}
+                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--lakai-primary)] px-3 py-2 text-sm font-semibold text-[var(--lakai-primary-text)] shadow-sm transition hover:bg-[var(--lakai-primary-strong)] disabled:cursor-not-allowed disabled:opacity-60"
                 title="Export this packet as a ZIP for review"
               >
-                {exportingPacket ? <Loader2 className="animate-spin" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+                {exportingPacket ? <Loader2 className="animate-spin motion-reduce:animate-none" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
                 {exportingPacket ? 'Preparing export' : 'Export packet'}
               </button>
               <Link
@@ -4394,6 +4532,14 @@ export default function PacketsPage() {
               </button>
             </div>
           )}
+        />
+
+        <PacketExportPanel
+          state={packetExport}
+          onDownload={downloadPreparedPacket}
+          onRetry={() => exportSelectedPacket({ skipConfirmation: true })}
+          onReviewAffected={reviewAffectedPacketExportItems}
+          onDismiss={() => setPacketExport(emptyPacketExportState())}
         />
 
         {state.error ? <div className="mb-5"><ErrorPanel title="Packet request failed" error={{ message: friendlyError(state.error) }} onRetry={loadPackets} /></div> : null}
