@@ -174,6 +174,8 @@ async function requestBlob(path, options = {}) {
   const requestFingerprintId = response.headers.get('X-Request-Fingerprint-ID') || null;
   const contentDisposition = response.headers.get('Content-Disposition') || null;
   const headerFileName = response.headers.get('X-Evidence-Original-Filename') || null;
+  const packetExportStatus = response.headers.get('X-Packet-Export-Status') || null;
+  const packetExportHeader = (name) => response.headers.get(name);
   const result = {
     blob: response.ok ? await response.blob() : null,
     status: response.status,
@@ -182,6 +184,23 @@ async function requestBlob(path, options = {}) {
     contentType: response.headers.get('X-Evidence-Content-Type') || response.headers.get('Content-Type') || null,
     fileName: headerFileName || contentDisposition?.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i)?.[1] || contentDisposition || null,
     contentDisposition,
+    exportContractVersion: packetExportHeader('X-Packet-Export-Contract'),
+    exportStatus: packetExportStatus,
+    exportComplete: packetExportHeader('X-Packet-Export-Complete'),
+    exportSummary: packetExportStatus
+      ? {
+          document_placement_count: packetExportHeader('X-Packet-Document-Placements'),
+          exported_document_placement_count: packetExportHeader('X-Packet-Exported-Document-Placements'),
+          unique_source_document_count: packetExportHeader('X-Packet-Unique-Source-Documents'),
+          generated_artifact_count: packetExportHeader('X-Packet-Generated-Artifacts'),
+          genuine_note_count: packetExportHeader('X-Packet-Genuine-Notes'),
+          empty_folder_count: packetExportHeader('X-Packet-Empty-Folders'),
+          skipped_document_count: packetExportHeader('X-Packet-Skipped-Documents'),
+          unresolved_document_placement_count: packetExportHeader('X-Packet-Unresolved-Documents'),
+          affected_item_count: packetExportHeader('X-Packet-Affected-Items'),
+          issue_count: packetExportHeader('X-Packet-Issue-Count'),
+        }
+      : null,
   };
 
   if (!response.ok) {
@@ -273,6 +292,11 @@ export const evidenceApi = {
     request(casePath(caseId, '/packets'), { ...options, method: 'POST', body: payload }),
   getPacket: (caseId, packetId, options) =>
     request(casePath(caseId, `/packets/${encodeURIComponent(packetId)}`), options),
+  getPacketExportPreflight: (caseId, packetId, options) =>
+    request(
+      casePath(caseId, `/packets/${encodeURIComponent(packetId)}/export-preflight`),
+      options,
+    ),
   updatePacket: (caseId, packetId, payload, options) =>
     request(casePath(caseId, `/packets/${encodeURIComponent(packetId)}`), {
       ...options,
