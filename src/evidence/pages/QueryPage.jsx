@@ -1037,7 +1037,8 @@ function QueryMessage({
             <InlineAnswer answer={result?.answer} citations={citations} onOpenCitation={onOpenCitation} />
             {result?.count_collection_id && (
               <div className="mt-3 flex flex-wrap gap-2">
-                {citations.filter(item => item?.collection_id === result.count_collection_id).map(item => (
+                {citations.filter(item => item?.collection_id === result.count_collection_id
+                  && !(item.packet_item_id === 'E1' && result.answer?.includes('[E1]'))).map(item => (
                   <CitationChip key={item.subset} citation={item} onOpenCitation={onOpenCitation} />
                 ))}
               </div>
@@ -1850,6 +1851,43 @@ function PacketArtifactDialog({
   );
 }
 
+function ViewerUpdate({ draftKey, chat, caseId, question, running }) {
+  const [outdated, setOutdated] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const selector = 'script[type="module"][src]';
+    const current = document.querySelector(selector)?.getAttribute('src');
+    if (!current) return undefined;
+    const check = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch('/evidence/', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+        if (!response.ok || response.redirected) return;
+        const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const latest = html.querySelector(selector)?.getAttribute('src');
+        if (latest && latest !== current) setOutdated(true);
+      } catch { /* Offline checks should never interrupt chat. */ }
+    };
+    check();
+    window.addEventListener('focus', check);
+    const interval = setInterval(check, 120000);
+    return () => { clearInterval(interval); window.removeEventListener('focus', check); };
+  }, []);
+  if (!outdated) return null;
+  function refresh() {
+    try {
+      if (chat) localStorage.setItem(conversationStorageKey(caseId), chat);
+      else localStorage.removeItem(conversationStorageKey(caseId));
+      sessionStorage.setItem(draftKey, JSON.stringify({ chat, question, expires: Date.now() + 300000 }));
+      window.location.reload();
+    } catch { setFailed(true); }
+  }
+  return <div role="status" className="mb-2 text-sm">
+    {failed ? 'Unable to save your draft. Copy it before refreshing.' : 'A newer viewer is available.'}{' '}
+    <button className="underline" disabled={running} onClick={refresh}>Refresh and keep draft</button>
+  </div>;
+}
+
 export default function QueryPage() {
   const { caseId } = useParams();
   const { openMobileMenu } = useOutletContext() || {};
@@ -1862,7 +1900,19 @@ export default function QueryPage() {
   const { recordFingerprint } = useApiStatus();
   const { preferences, t } = useLocaleSettings();
   const { canSeeOperations, debugEnabled } = useOperatorMode();
-  const [question, setQuestion] = useState('');
+  const draftKey = JSON.stringify(['saved-count-refresh', caseId, user?.userId || user?.email]);
+  const [question, setQuestion] = useState(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey));
+      if (draft?.expires > Date.now() && draft.chat === localStorage.getItem(conversationStorageKey(caseId))) {
+        return draft.question;
+      }
+    } catch { /* Storage may be disabled. */ }
+    return '';
+  });
+  useEffect(() => {
+    try { sessionStorage.removeItem(draftKey); } catch { /* Storage may be disabled. */ }
+  }, [draftKey]);
   const [messages, setMessages] = useState([]);
   const [state, setState] = useState({
     running: false,
@@ -3083,6 +3133,8 @@ export default function QueryPage() {
         </div>
 
         <div className="border-t border-[var(--lakai-border-soft)] bg-[var(--lakai-surface)] p-3 sm:p-4">
+          <ViewerUpdate draftKey={draftKey} chat={activeConversationId} caseId={caseId}
+            question={question} running={state.running} />
           <label className="sr-only" htmlFor="case-query-input">
             {t('Question')}
           </label>
