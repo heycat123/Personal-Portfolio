@@ -389,6 +389,10 @@ export const evidenceApi = {
     requestBlob(casePath(caseId, '/documents/export.zip'), { ...options, query: params }),
   getDocument: (caseId, fileId, options) =>
     request(casePath(caseId, `/documents/${encodeURIComponent(fileId)}`), options),
+  getSavedCount: (caseId, collectionId, query, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}`), { ...options, query }),
+  getQuerySource: (caseId, anchorId, contentHash, decisionIds = [], options = {}) =>
+    request(casePath(caseId, `/query/sources/${encodeURIComponent(anchorId)}`), { ...options, query: { content_hash: contentHash, decision_ids: decisionIds.join(',') } }),
   previewDocument: (caseId, fileId, options = {}) =>
     requestBlob(casePath(caseId, `/documents/${encodeURIComponent(fileId)}/preview`), options),
   createDocumentRemovalPlan: (caseId, fileId, payload = {}, options = {}) =>

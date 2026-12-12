@@ -33,6 +33,7 @@ import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
 import RequestFingerprint from '../components/RequestFingerprint';
 import StatusBadge from '../components/StatusBadge';
 import { useApiStatus } from '../context/ApiStatusContext';
+import SavedCountRecords from '../components/SavedCountRecords';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { useLocaleSettings } from '../context/LocaleContext';
 import { useOperatorMode } from '../context/OperatorModeContext';
@@ -340,6 +341,10 @@ function communicationCitationDetails(citation) {
 }
 
 function citationOpenTarget(citation) {
+  if (citation?.source_type === 'communication_contact_occurrence_count'
+    || (citation?.version === 'saved_directed_count.v1' && citation.collection_id)) {
+    return { type: 'savedCount' };
+  }
   const target = citationSourceTarget(citation);
   const targetType = String(target.source_type || '').toLowerCase();
   if (targetType.includes('communication') || target.message_id || target.conversation_id) {
@@ -1030,6 +1035,13 @@ function QueryMessage({
               </div>
             ) : null}
             <InlineAnswer answer={result?.answer} citations={citations} onOpenCitation={onOpenCitation} />
+            {result?.count_collection_id && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {citations.filter(item => item?.collection_id === result.count_collection_id).map(item => (
+                  <CitationChip key={item.subset} citation={item} onOpenCitation={onOpenCitation} />
+                ))}
+              </div>
+            )}
             {needsMoreSourceMaterial ? (
               <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/25 dark:text-amber-100">
                 <div className="flex items-start gap-2">
@@ -1109,7 +1121,16 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
         </div>
 
         {drawer.error ? <ErrorPanel title="Document preview failed" error={drawer.error} /> : null}
-        {communication ? (
+        {drawer.citation?.version === 'saved_directed_count.v1' ? (
+          <SavedCountRecords key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
+        ) : drawer.citation?.source_type === 'communication_contact_occurrence_count' ? (
+          <Panel title={t('Generated communication summary')}>
+            <p>{t('This is a calculation from the earlier answer. The complete list of contributing records was not saved.')}</p>
+            {drawer.citation.contact_subject_terms?.length === 0 && (
+              <p className="mt-3">{t('The calculation did not filter by recipient. It cannot show how often one person tried to reach the other.')}</p>
+            )}
+          </Panel>
+        ) : communication ? (
           <div className="space-y-4">
             <div className="rounded-md border border-gray-200 p-3 text-sm dark:border-gray-800">
               <div className="flex flex-wrap gap-2">
@@ -1117,11 +1138,11 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
                 {communication.timestamp_iso ? <span className="rounded-full border border-gray-300 px-2 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-200">{communication.timestamp_iso}</span> : null}
               </div>
               <div className="mt-3 text-gray-700 dark:text-gray-300">
-                <span className="font-semibold">{communication.sender_display_name || communication.sender_address || t('Unknown sender')}</span>
+                <span className="font-semibold">{communication.sender_display_name || communication.sender_address || t('Sender missing from this record')}</span>
                 {' '}
                 {t('to')}
                 {' '}
-                <span className="font-semibold">{communication.recipient_display_name || communication.recipient_address || t('Unknown recipient')}</span>
+                <span className="font-semibold">{communication.recipient_display_name || communication.recipient_address || t('Recipient missing from this record')}</span>
               </div>
               <div className="mt-2 space-y-1 break-all text-xs text-gray-500 dark:text-gray-400">
                 {communication.conversation_id ? <div>{t('Conversation')}: {communication.conversation_id}</div> : null}
@@ -2823,6 +2844,10 @@ export default function QueryPage() {
     async (citation) => {
       const target = citationOpenTarget(citation);
       if (!target) {
+        return;
+      }
+      if (target.type === 'savedCount') {
+        setDrawer({ open: true, citation });
         return;
       }
       if (target.type === 'communication') {
