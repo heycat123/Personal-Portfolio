@@ -48,7 +48,9 @@ export default function SavedCountRecords({ caseId, citation }) {
     const controller = new AbortController();
     const { signal } = controller;
     getAccessToken()
-      .then(token => evidenceApi.getQuerySource(caseId, ref.raw_anchor_id, ref.source_text_hash, [], { token, signal }))
+      .then(token => ref.collection_id
+        ? evidenceApi.getSavedCount(caseId, ref.collection_id, { original: ref.raw_anchor_id }, { token, signal })
+        : evidenceApi.getQuerySource(caseId, ref.raw_anchor_id, ref.source_text_hash, [], { token, signal }))
       .then(result => { if (!signal.aborted) setOriginal({ source: result.data.source }); })
       .catch(() => { if (!signal.aborted) setOriginal({ unavailable: true }); });
     return () => controller.abort();
@@ -60,7 +62,12 @@ export default function SavedCountRecords({ caseId, citation }) {
       <button className={button} onClick={() => setOriginal(null)}>Back to records</button>
       {original.source ? <>
         <h3>{original.source.citation_pointer}</h3>
-        <OriginalRecord text={original.source.text} />
+        {original.source.source_record_id ? <>
+          <p>From {original.source.sender} to {original.source.recipient}</p>
+          {original.source.kind === 'call' && <p>Call outcome · {original.source.outcome}</p>}
+          <p className="whitespace-pre-wrap break-words">{original.source.text}</p>
+          <p className="break-all text-xs">Export {original.source.source_export_id} · Record {original.source.source_record_id}</p>
+        </> : <OriginalRecord text={original.source.text} />}
       </> : <p>{original.unavailable ? 'This original is no longer available.' : 'Opening original…'}</p>}
     </section>;
   }
@@ -76,7 +83,7 @@ export default function SavedCountRecords({ caseId, citation }) {
     </div>
     {error ? <p role="alert">These saved records are unavailable.</p> : !page ? <p>Loading records…</p> : <>
       {!page.complete && <p>Partial count. Some records could not be verified.</p>}
-      <p>{page.duplicates} duplicate copies grouped. {page.exclusions.unresolved_participants || 0} records lacked verified participants.</p>
+      <p>{page.duplicates} duplicate copies grouped. {page.exclusions.unverified ?? page.exclusions.unresolved_participants ?? 0} records could not be verified.</p>
       {!page.items.length && <p>No matching records on this page.</p>}
       {page.items.map((item, index) => item.status === 'unavailable'
         ? <p key={index}>This record is no longer available.</p>

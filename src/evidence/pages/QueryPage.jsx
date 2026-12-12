@@ -341,7 +341,8 @@ function communicationCitationDetails(citation) {
 }
 
 function citationOpenTarget(citation) {
-  if (citation?.version === 'saved_directed_count.v1' && citation.collection_id) {
+  if (citation?.source_type === 'communication_contact_occurrence_count'
+    || (citation?.version === 'saved_directed_count.v1' && citation.collection_id)) {
     return { type: 'savedCount' };
   }
   const target = citationSourceTarget(citation);
@@ -1122,6 +1123,13 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
         {drawer.error ? <ErrorPanel title="Document preview failed" error={drawer.error} /> : null}
         {drawer.citation?.version === 'saved_directed_count.v1' ? (
           <SavedCountRecords key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
+        ) : drawer.citation?.source_type === 'communication_contact_occurrence_count' ? (
+          <Panel title={t('Generated communication summary')}>
+            <p>{t('This is a calculation from the earlier answer. The complete list of contributing records was not saved.')}</p>
+            {drawer.citation.contact_subject_terms?.length === 0 && (
+              <p className="mt-3">{t('The calculation did not filter by recipient. It cannot show how often one person tried to reach the other.')}</p>
+            )}
+          </Panel>
         ) : communication ? (
           <div className="space-y-4">
             <div className="rounded-md border border-gray-200 p-3 text-sm dark:border-gray-800">
@@ -1130,11 +1138,11 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
                 {communication.timestamp_iso ? <span className="rounded-full border border-gray-300 px-2 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-200">{communication.timestamp_iso}</span> : null}
               </div>
               <div className="mt-3 text-gray-700 dark:text-gray-300">
-                <span className="font-semibold">{communication.sender_display_name || communication.sender_address || t('Unknown sender')}</span>
+                <span className="font-semibold">{communication.sender_display_name || communication.sender_address || t('Sender missing from this record')}</span>
                 {' '}
                 {t('to')}
                 {' '}
-                <span className="font-semibold">{communication.recipient_display_name || communication.recipient_address || t('Unknown recipient')}</span>
+                <span className="font-semibold">{communication.recipient_display_name || communication.recipient_address || t('Recipient missing from this record')}</span>
               </div>
               <div className="mt-2 space-y-1 break-all text-xs text-gray-500 dark:text-gray-400">
                 {communication.conversation_id ? <div>{t('Conversation')}: {communication.conversation_id}</div> : null}
