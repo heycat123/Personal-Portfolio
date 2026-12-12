@@ -30,11 +30,17 @@ export default function SavedCountRecords({ caseId, citation }) {
   const [error, setError] = useState(false);
   const start = pages[pages.length - 1];
 
+  function navigate(records, nextPages) {
+    if (records === subset && nextPages[nextPages.length - 1] === start) return;
+    setPage(null);
+    setError(false);
+    setSubset(records);
+    setPages(nextPages);
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setPage(null);
-    setError(false);
     getAccessToken()
       .then(token => evidenceApi.getSavedCount(caseId, citation.collection_id, { subset, start }, { token, signal }))
       .then(result => { if (!signal.aborted) setPage(result.data); })
@@ -42,9 +48,9 @@ export default function SavedCountRecords({ caseId, citation }) {
     return () => controller.abort();
   }, [caseId, citation.collection_id, subset, start, getAccessToken]);
 
+  const ref = original?.ref;
   useEffect(() => {
-    if (!original?.ref) return undefined;
-    const { ref } = original;
+    if (!ref) return undefined;
     const controller = new AbortController();
     const { signal } = controller;
     getAccessToken()
@@ -54,7 +60,7 @@ export default function SavedCountRecords({ caseId, citation }) {
       .then(result => { if (!signal.aborted) setOriginal({ source: result.data.source }); })
       .catch(() => { if (!signal.aborted) setOriginal({ unavailable: true }); });
     return () => controller.abort();
-  }, [caseId, original?.ref, getAccessToken]);
+  }, [caseId, ref, getAccessToken]);
 
   const button = 'rounded border px-3 py-1 text-sm hover:bg-sky-100 dark:hover:bg-sky-900 disabled:opacity-40';
   if (original) {
@@ -77,7 +83,7 @@ export default function SavedCountRecords({ caseId, citation }) {
     <p>We counted each outgoing record once, including replies and unanswered calls. Copies of the same record share one entry.</p>
     <div className="flex gap-2">
       {['all', 'calls', 'messages'].map(value => <button key={value} className={button}
-        aria-pressed={subset === value} onClick={() => { setSubset(value); setPages([0]); }}>
+        aria-pressed={subset === value} onClick={() => navigate(value, [0])}>
         {value === 'all' ? 'All records' : value === 'calls' ? 'Calls' : 'Messages'}
       </button>)}
     </div>
@@ -95,8 +101,8 @@ export default function SavedCountRecords({ caseId, citation }) {
             onClick={() => setOriginal({ ref })}>Open original {item.originals.length > 1 ? position + 1 : ''}</button>)}
         </article>)}
       <div className="flex justify-between">
-        <button className={button} disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>Previous</button>
-        <button className={button} disabled={page.next_start == null} onClick={() => setPages([...pages, page.next_start])}>Next</button>
+        <button className={button} disabled={pages.length === 1} onClick={() => navigate(subset, pages.slice(0, -1))}>Previous</button>
+        <button className={button} disabled={page.next_start == null} onClick={() => navigate(subset, [...pages, page.next_start])}>Next</button>
       </div>
     </>}
   </section>;
