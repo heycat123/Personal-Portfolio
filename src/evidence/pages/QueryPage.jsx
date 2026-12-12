@@ -33,6 +33,7 @@ import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
 import RequestFingerprint from '../components/RequestFingerprint';
 import StatusBadge from '../components/StatusBadge';
 import { useApiStatus } from '../context/ApiStatusContext';
+import SavedCountRecords from '../components/SavedCountRecords';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { useLocaleSettings } from '../context/LocaleContext';
 import { useOperatorMode } from '../context/OperatorModeContext';
@@ -340,6 +341,9 @@ function communicationCitationDetails(citation) {
 }
 
 function citationOpenTarget(citation) {
+  if (citation?.version === 'saved_directed_count.v1' && citation.collection_id) {
+    return { type: 'savedCount' };
+  }
   const target = citationSourceTarget(citation);
   const targetType = String(target.source_type || '').toLowerCase();
   if (targetType.includes('communication') || target.message_id || target.conversation_id) {
@@ -1030,6 +1034,13 @@ function QueryMessage({
               </div>
             ) : null}
             <InlineAnswer answer={result?.answer} citations={citations} onOpenCitation={onOpenCitation} />
+            {result?.count_collection_id && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {citations.filter(item => item?.collection_id === result.count_collection_id).map(item => (
+                  <CitationChip key={item.subset} citation={item} onOpenCitation={onOpenCitation} />
+                ))}
+              </div>
+            )}
             {needsMoreSourceMaterial ? (
               <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/25 dark:text-amber-100">
                 <div className="flex items-start gap-2">
@@ -1109,7 +1120,9 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
         </div>
 
         {drawer.error ? <ErrorPanel title="Document preview failed" error={drawer.error} /> : null}
-        {communication ? (
+        {drawer.citation?.version === 'saved_directed_count.v1' ? (
+          <SavedCountRecords key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
+        ) : communication ? (
           <div className="space-y-4">
             <div className="rounded-md border border-gray-200 p-3 text-sm dark:border-gray-800">
               <div className="flex flex-wrap gap-2">
@@ -2823,6 +2836,10 @@ export default function QueryPage() {
     async (citation) => {
       const target = citationOpenTarget(citation);
       if (!target) {
+        return;
+      }
+      if (target.type === 'savedCount') {
+        setDrawer({ open: true, citation });
         return;
       }
       if (target.type === 'communication') {
