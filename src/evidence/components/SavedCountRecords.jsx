@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { evidenceApi } from '../services/evidenceApi';
 
@@ -34,7 +34,10 @@ function loadEvidence(getToken, request, success, fail) {
   }).then(result => {
     if (!signal.aborted) success(result?.data);
   }).catch(error => {
-    if (!signal.aborted) fail(error.status === 404
+    if (signal.aborted) return;
+    if (error.status === 409) return fail('The evidence or match changed. Recount before reviewing again.');
+    if (error.status === 403) return fail('You do not have permission to do this.');
+    fail(error.status === 404
       ? 'This evidence is no longer available to you.'
       : 'We could not load the evidence. Please try again.');
   }).finally(() => clearTimeout(timer));
@@ -58,8 +61,56 @@ function validPage(data, start, subset) {
         && Array.isArray(item.originals) && item.originals.length && item.originals.every(ref => ref?.raw_anchor_id)));
 }
 
-export default function SavedCountRecords({ caseId, citation }) {
+function IdentityReview({ review, caseId, collectionId, onRecount, totals, busy, button, onSkip }) {
   const { getAccessToken } = useEvidenceAuth();
+  const [expanded, setExpanded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.(), []);
+
+  function decide(decision) {
+    if (pending.current || busy) return;
+    setSaving(true);
+    setError('');
+    pending.current = loadEvidence(getAccessToken, options =>
+      evidenceApi.reviewCountIdentity(caseId, collectionId, { token: review.token, decision }, options),
+    data => {
+      if (data?.decision !== decision || !data.question) throw new Error('Unexpected review response');
+      pending.current = null;
+      setSaving(false);
+      onRecount(data.question, totals, decision);
+    }, message => {
+      pending.current = null;
+      setSaving(false);
+      setError(message);
+    });
+  }
+
+  if (review.decision === 'stale') return <p>This match has changed. Recount to check the current records.</p>;
+  if (review.decision === 'undo') return <p>This match was undone. Recount to check the current records.</p>;
+  const confirmed = review.decision === 'confirm';
+  return <section className="space-y-2 rounded border border-sky-500 p-3">
+    <h4 className="font-semibold">{confirmed ? 'Previously confirmed match' : 'Possible phone number match'}</h4>
+    <p>{review.name} as {review.side} for {review.number}</p>
+    {!confirmed && <p>Confirming would add {review.calls} {review.calls === 1 ? 'call' : 'calls'} and {review.messages} {review.messages === 1 ? 'message' : 'messages'} to this count.</p>}
+    {!expanded ? <button className={button} onClick={() => setExpanded(true)}>Review evidence</button> : <>
+      <p>Contact source: {review.source} / {review.label || 'Unnamed contact'} / {review.number}</p>
+      <p>Matching activity from {review.first} through {review.last} (UTC).</p>
+      <p>This changes the phone match across this case and runs the original question in a new chat.
+        Saved answers stay unchanged. Reopen this original count to undo a confirmation.</p>
+      <button className={button} disabled={saving || busy} onClick={() => decide(confirmed ? 'undo' : 'confirm')}>
+        {saving ? 'Checking match...' : confirmed ? 'Undo and recalculate' : 'Confirm and recalculate'}
+      </button>
+    </>}
+    {' '}<button className={button} disabled={saving} onClick={onSkip}>Skip</button>
+    {error && <p role="alert">{error} Reopen this count to check the decision before trying again.</p>}
+  </section>;
+}
+
+export default function SavedCountRecords({ caseId, citation, onRecount, busy }) {
+  const { getAccessToken } = useEvidenceAuth();
+  const [skipped, setSkipped] = useState(false);
   const [subset, setSubset] = useState(citation.subset);
   const [pages, setPages] = useState([0]);
   const [page, setPage] = useState(null);
@@ -107,6 +158,7 @@ export default function SavedCountRecords({ caseId, citation }) {
       {original.source ? <>
         <h3>{original.source.citation_pointer}</h3>
         {original.source.source_record_id ? <>
+          {original.source.reviewed_name && <p>Confirmed {original.source.reviewed_side} match: {original.source.reviewed_name}</p>}
           <p>From {original.source.sender} to {original.source.recipient}</p>
           {original.source.kind === 'call' && <p>Call outcome · {original.source.outcome}</p>}
           <p className="whitespace-pre-wrap break-words">{original.source.text}</p>
@@ -130,8 +182,20 @@ export default function SavedCountRecords({ caseId, citation }) {
     {error ? <div role="alert">{error}{' '}
       <button className={button} onClick={() => { setError(false); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !page ? <p>Loading records…</p> : <>
-      {!page.complete && <p>Partial count. Some records could not be verified.</p>}
-      <p>{page.duplicates} duplicate copies grouped. {page.exclusions.unverified ?? page.exclusions.unresolved_participants ?? 0} records could not be verified.</p>
+      {!skipped && page.identity_review && onRecount && page.totals &&
+        <IdentityReview review={page.identity_review} caseId={caseId} collectionId={citation.collection_id}
+          onRecount={onRecount} totals={page.totals} busy={busy} button={button} onSkip={() => setSkipped(true)} />}
+      {!page.complete && <p>{page.exclusion_note || 'This saved count is partial.'}</p>}
+      {page.duplicates > 0 && <p>Duplicate copies grouped: {page.duplicates}</p>}
+      {onRecount && typeof page.recount_question === 'string' && page.recount_question && page.totals &&
+        <details className="rounded border p-3">
+          <summary className="cursor-pointer font-semibold">Has the evidence changed?</summary>
+          <p className="my-2">Run the original question against the current case records. This keeps the saved answer and its sources unchanged.</p>
+          <blockquote className="mb-2 break-words">{page.recount_question}</blockquote>
+          <button className={button} disabled={busy} onClick={() => onRecount(page.recount_question, page.totals)}>
+            Recount in a new chat
+          </button>
+        </details>}
       {!page.items.length && <p>No matching records on this page.</p>}
       {page.items.map((item, index) => item.status === 'unavailable'
         ? <p key={index}>This record is no longer available.</p>
