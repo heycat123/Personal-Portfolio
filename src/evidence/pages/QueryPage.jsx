@@ -1094,7 +1094,7 @@ function QueryMessage({
   );
 }
 
-function CitationDrawer({ drawer, caseId, onClose, t }) {
+function CitationDrawer({ drawer, caseId, onClose, onRecount, busy, t }) {
   if (!drawer.open) {
     return null;
   }
@@ -1123,7 +1123,7 @@ function CitationDrawer({ drawer, caseId, onClose, t }) {
 
         {drawer.error ? <ErrorPanel title="Document preview failed" error={drawer.error} /> : null}
         {drawer.citation?.version === 'saved_directed_count.v1' ? (
-          <SavedCountRecords key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
+          <SavedCountRecords onRecount={onRecount} busy={busy} key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
         ) : drawer.citation?.source_type === 'communication_contact_occurrence_count' ? (
           <Panel title={t('Generated communication summary')}>
             <p>{t('This is a calculation from the earlier answer. The complete list of contributing records was not saved.')}</p>
@@ -2686,7 +2686,8 @@ export default function QueryPage() {
     };
   }, [activeConversationId, caseId, getAccessToken, loadConversation, messages, pollQueryJob, recordFingerprint, refreshConversations, watchQueryJobWithEvents]);
 
-  const runQuery = useCallback(async (questionOverride = null) => {
+  const [comparison, setComparison] = useState(null);
+  const runQuery = useCallback(async (questionOverride = null, previousTotals = null, decision = null) => {
     if (state.running) {
       return;
     }
@@ -2697,6 +2698,10 @@ export default function QueryPage() {
       return;
     }
 
+    setComparison(null);
+    if (previousTotals) {
+      setDrawer({ open: false });
+    }
     const timestamp = Date.now();
     const userMessageId = `user-${timestamp}`;
     const assistantId = `assistant-${timestamp}`;
@@ -2726,7 +2731,7 @@ export default function QueryPage() {
           include_trace: showDiagnostics,
           response_language: preferences.language,
           viewer_timezone: preferences.timeZone,
-          conversation_id: activeConversationId,
+          conversation_id: previousTotals ? null : activeConversationId,
         },
         { token },
       );
@@ -2739,6 +2744,11 @@ export default function QueryPage() {
       const queuedJob = result.data?.job || result.data;
       latestJobForFailure = queuedJob;
       const queuedConversationId = result.data?.conversation_id || queryJobConversationId(queuedJob);
+      if (previousTotals) {
+        setFeedbackState({});
+        setActiveConversationId(queuedConversationId || null);
+        setMessages(current => current.filter(item => item.id === userMessageId || item.id === assistantId));
+      }
       setMessages((current) =>
         current.map((message) =>
           message.id === assistantId
@@ -2813,6 +2823,13 @@ export default function QueryPage() {
       };
 
       if (queryResponse) {
+        if (previousTotals && completedConversationId && Array.isArray(queryResponse.citations)) {
+          const totals = queryResponse.citations.find(item =>
+            item?.collection_id && item.collection_id === queryResponse.count_collection_id)?.totals;
+          if (totals) {
+            setComparison({ caseId, conversation: completedConversationId, before: previousTotals, after: totals });
+          }
+        }
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId
@@ -2860,6 +2877,14 @@ export default function QueryPage() {
         || `Ask Documents job finished with status ${terminalStatus || 'unknown'}.`;
       throw new Error(message);
     } catch (error) {
+      if (previousTotals && !latestJobForFailure) {
+        setMessages(current => current.filter(item => item.id !== userMessageId && item.id !== assistantId));
+        const failure = decision
+          ? new Error('Your identity decision was saved. Reopen the original count and choose Recount in a new chat to retry.')
+          : error;
+        setState(current => ({ ...current, running: false, error: failure }));
+        return;
+      }
       setMessages((current) =>
         current.map((message) => {
           if (message.id === assistantId) {
@@ -3076,6 +3101,12 @@ export default function QueryPage() {
             </div>
           </section>
 
+          {comparison && comparison.caseId === caseId && comparison.conversation === activeConversationId && (
+            <p role="status" className="rounded border p-3 text-sm">
+              Saved count: {comparison.before.all} records ({comparison.before.calls} calls and {comparison.before.messages} messages).
+              New count: {comparison.after.all} records ({comparison.after.calls} calls and {comparison.after.messages} messages).
+            </p>
+          )}
           {state.error ? (
             <ErrorPanel title="Query failed" error={state.error} />
           ) : null}
@@ -3280,7 +3311,7 @@ export default function QueryPage() {
         onSave={saveAnswerToPacketArtifact}
         t={t}
       />
-      <CitationDrawer drawer={drawer} caseId={caseId} onClose={() => setDrawer((current) => ({ ...current, open: false }))} t={t} />
+      <CitationDrawer onRecount={runQuery} busy={state.running} drawer={drawer} caseId={caseId} onClose={() => setDrawer((current) => ({ ...current, open: false }))} t={t} />
     </div>
   );
 }

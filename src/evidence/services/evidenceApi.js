@@ -389,6 +389,10 @@ export const evidenceApi = {
     requestBlob(casePath(caseId, '/documents/export.zip'), { ...options, query: params }),
   getDocument: (caseId, fileId, options) =>
     request(casePath(caseId, `/documents/${encodeURIComponent(fileId)}`), options),
+  reviewCountIdentity: (caseId, collectionId, payload, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/identity`), {
+      ...options, method: 'POST', body: payload,
+    }),
   getSavedCount: (caseId, collectionId, query, options) =>
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}`), { ...options, query }),
   getQuerySource: (caseId, anchorId, contentHash, decisionIds = [], options = {}) =>
