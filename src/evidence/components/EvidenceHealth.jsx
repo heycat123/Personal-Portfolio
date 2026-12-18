@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import LargeOriginal from './LargeOriginal';
 import { evidenceApi } from '../services/evidenceApi';
 
 const date = value => value ? new Date(value).toLocaleString() : 'No complete check yet';
@@ -93,7 +94,8 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
         {identity.status === 'restore_original' && <button className={button} disabled={busy} onClick={() => load('restore', identity)}>Restore original from Drive</button>}
         {identity.original === 'verified' && <button className={button} disabled={busy} onClick={() => load('download', identity)}>Download verified original</button>}
       </div>}
-      {!identity && !busy && !error && !file && <p>No current file verified for this selection.</p>}
+      {status?.large && <LargeOriginal key={status.large.pin} {...{ caseId, connection, getAccessToken }} file={status.large} />}
+      {!status?.large && !identity && !busy && !error && !file && <p>No current file verified for this selection.</p>}
       {file && <>
         <h3 className="break-all font-semibold">{file.name}</h3>
         <p>Saved original · Version {file.revision}</p>
