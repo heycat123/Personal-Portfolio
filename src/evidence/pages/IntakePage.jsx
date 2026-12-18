@@ -251,6 +251,30 @@ export default function IntakePage() {
     uploadSocketsRef.current = {};
   }, []);
 
+  useEffect(() => {
+    // A browse or sync can discover a revoked grant after the initial connection list loaded.
+    const handleDriveError = ({ detail }) => {
+      const issue = detail?.payload?.detail;
+      if (detail?.status !== 409 || issue?.issue_state !== 'google_drive_reconnect_required' ||
+          !issue.source_connection_id || !detail.path?.startsWith(
+            `/api/v1/cases/${encodeURIComponent(caseId)}/source-connectors/`)) return;
+      setState(current => ({
+        ...current,
+        connectors: current.connectors.map(provider => provider.provider !== 'google_drive' ? provider : {
+          ...provider,
+          connections: (provider.connections || []).map(item =>
+            item.source_connection_id === issue.source_connection_id && item.owned_by_current_user
+              ? { ...item, status: 'needs_reconnect' } : item),
+        }),
+      }));
+    };
+    window.addEventListener('evidence-api-error', handleDriveError);
+    return () => window.removeEventListener('evidence-api-error', handleDriveError);
+  }, [caseId]);
+
+  const expiredDrives = state.connectors.find(provider => provider.provider === 'google_drive')
+    ?.connections?.filter(item => item.status === 'needs_reconnect' && item.owned_by_current_user) || [];
+
   const activeGoogleConnection = useMemo(() => {
     const google = state.connectors.find((provider) => provider.provider === 'google_drive');
     return google?.connections?.find((connection) => connection.status === 'active' && (connection.can_browse || connection.owned_by_current_user)) || null;
@@ -1035,6 +1059,22 @@ export default function IntakePage() {
         </div>
       ) : null}
 
+      {canContribute && expiredDrives.map(item => (
+        <section key={item.source_connection_id} aria-label="Evidence Health" role="alert"
+          className="mb-5 rounded-xl border border-amber-400 bg-amber-50 p-5 text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          <h2 className="text-lg font-semibold">Evidence Health</h2>
+          <p className="mt-2 font-semibold">Google Drive access has expired or was revoked.</p>
+          <p className="my-2 text-sm">
+            New files from {item.external_account_email || item.display_name || 'this account'} cannot sync.
+            Previously saved copies are unchanged. Reconnect the same account and check your selected folders.
+          </p>
+          <button type="button" className="rounded-md bg-amber-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            disabled={Boolean(state.connectorAction)} onClick={connectGoogleDrive}>
+            Reconnect Google Drive
+          </button>
+        </section>
+      ))}
+
       <NeedsAttentionPanel
         items={attentionItems}
         title="Add Documents attention"
@@ -1054,7 +1094,7 @@ export default function IntakePage() {
           <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-black/20 dark:text-gray-300">
             {activeGoogleConnection
               ? t('Connected as {email}', { email: activeGoogleConnection.external_account_email || activeGoogleConnection.display_name || 'Google Drive' })
-              : t('No connected document account yet')}
+              : expiredDrives.length ? t('Google Drive needs reconnection') : t('No connected document account yet')}
           </div>
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-4">
