@@ -68,6 +68,8 @@ jobs:
       - name: Build static app
         run: npm run build
         env:
+          # Only the API can authorize and select a file for Evidence Health.
+          VITE_EVIDENCE_HEALTH: ${{ vars.VITE_EVIDENCE_HEALTH || 'true' }}
           VITE_API_URL: ${{ env.VITE_API_URL }}
           VITE_EVIDENCE_API_BASE_URL: ${{ env.VITE_EVIDENCE_API_BASE_URL }}
           VITE_EVIDENCE_AUTH_MODE: ${{ env.VITE_EVIDENCE_AUTH_MODE }}

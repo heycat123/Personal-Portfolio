@@ -44,8 +44,12 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
       } else {
         setStatus(response.data);
       }
-    } catch {
+    } catch (failure) {
       if (pending.current !== controller) return;
+      if (action === 'status' && failure.status === 404) {
+        setStatus({ disabled: true });
+        return;
+      }
       setStatus(null);
       setError('Could not verify this file. Refresh to check again.');
     } finally {
@@ -59,6 +63,8 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
     load('status', null, null, controller);
     return () => { pending.current?.abort(); pending.current = null; };
   }, [load]);
+
+  if (status?.disabled || (!status && !error)) return null;
 
   return (
     <section aria-label="Evidence Health" className="mb-5 space-y-3 rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-800 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
