@@ -243,6 +243,15 @@ function webSocketUrl(path) {
 }
 
 export const evidenceApi = {
+  driveHealth: (caseId, connection, file, action, options) => {
+    const base = casePath(caseId, `/source-connectors/${encodeURIComponent(connection)}/evidence-health`);
+    if (action === 'status') return request(base, options);
+    if (action === 'restore') return request(base + '/identity/' + encodeURIComponent(file.digest) + '/restore', { ...options, method: 'POST' });
+    if (action === 'download') return requestBlob(base + '/identity/' + encodeURIComponent(file.digest) + '/download', options);
+    const version = `${base}/${encodeURIComponent(file.upload_id)}/${encodeURIComponent(file.digest)}`;
+    if (action === 'original') return requestBlob(version + '/original', options);
+    return request(version + '/retry', { ...options, method: 'POST', query: { attempt: file.attempts } });
+  },
   getHealth: (options) => request('/health', options),
   getMe: (options) => request('/api/v1/me', options),
   updateMePreferences: (payload, options) =>

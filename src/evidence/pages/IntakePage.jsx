@@ -1,6 +1,7 @@
 import { CheckCircle2, ChevronRight, ExternalLink, Eye, FileText, FileUp, Folder, FolderOpen, Link2, Lock, MinusCircle, PlusCircle, RefreshCw, Search, Unlink, UploadCloud, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import EvidenceHealth from '../components/EvidenceHealth';
 import ErrorPanel from '../components/ErrorPanel';
 import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
 import PageHeader from '../components/PageHeader';
@@ -924,6 +925,7 @@ export default function IntakePage() {
     setState((current) => ({ ...current, busy: true, error: null, step: 'preparing_uploads' }));
     try {
       const token = await getAccessToken();
+      let needsProcessing = false;
       for (const item of selectedItems) {
         const selectedFile = item.file;
         updateUploadItem(item.id, { status: 'hashing', progress: 10, message: 'Creating file fingerprint.' });
@@ -997,6 +999,7 @@ export default function IntakePage() {
           message: registerResult.data?.display_message || 'Propagation is queued.',
         });
         if (registerResult.data?.job?.job_id) {
+          if (!registerResult.data.already_registered) needsProcessing = true;
           watchUploadJob(item.id, registerResult.data.job.job_id, token);
         }
 
@@ -1005,6 +1008,10 @@ export default function IntakePage() {
           step: registerResult.data?.already_registered ? 'already_registered' : 'propagation_queued',
           register: registerResult.data,
         }));
+      }
+      if (!needsProcessing) {
+        setState(current => ({ ...current, busy: false, step: 'complete', connectorMessage: 'No new processing was needed.' }));
+        return;
       }
       const processingResult = await startDocumentProcessing(token, 'Process uploaded documents');
       setState((current) => ({
@@ -1075,6 +1082,10 @@ export default function IntakePage() {
         </section>
       ))}
 
+      {import.meta.env.VITE_EVIDENCE_HEALTH === 'true' && canContribute && activeGoogleConnection?.owned_by_current_user && (
+        <EvidenceHealth key={caseId + ':' + activeGoogleConnection.source_connection_id}
+          caseId={caseId} connection={activeGoogleConnection.source_connection_id} getAccessToken={getAccessToken} />
+      )}
       <NeedsAttentionPanel
         items={attentionItems}
         title="Add Documents attention"
