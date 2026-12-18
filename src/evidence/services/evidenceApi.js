@@ -243,6 +243,20 @@ function webSocketUrl(path) {
 }
 
 export const evidenceApi = {
+  largeOriginal: async (caseId, connection, pin, action, options) => {
+    const base = casePath(caseId, `/source-connectors/${encodeURIComponent(connection)}/evidence-health/large/${encodeURIComponent(pin)}`);
+    const path = base + '/' + action;
+    if (action === 'download') {
+      const headers = options.token ? { Authorization: `Bearer ${options.token}` } : {};
+      const response = await fetch(apiUrl(path), { headers, signal: options.signal });
+      if (!response.ok || !response.body || response.headers.get('content-type') !== 'application/octet-stream') {
+        throw new Error('Could not verify this saved original.');
+      }
+      await response.body.pipeTo(await options.handle.createWritable(), { signal: options.signal });
+      return;
+    }
+    return request(path, { ...options, method: ['progress', 'entries'].includes(action) ? 'GET' : 'POST' });
+  },
   driveHealth: (caseId, connection, file, action, options) => {
     const base = casePath(caseId, `/source-connectors/${encodeURIComponent(connection)}/evidence-health`);
     if (action === 'status') return request(base, options);
