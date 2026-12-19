@@ -61,7 +61,7 @@ function validPage(data, start, subset) {
         && Array.isArray(item.originals) && item.originals.length && item.originals.every(ref => ref?.raw_anchor_id)));
 }
 
-function IdentityReview({ review, caseId, collectionId, onRecount, totals, busy, button, onSkip }) {
+function IdentityReview({ reviewOnly, review, caseId, collectionId, onRecount, totals, busy, button, onSkip }) {
   const { getAccessToken } = useEvidenceAuth();
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -97,10 +97,12 @@ function IdentityReview({ review, caseId, collectionId, onRecount, totals, busy,
     {!expanded ? <button className={button} onClick={() => setExpanded(true)}>Review evidence</button> : <>
       <p>Contact source: {review.source} / {review.label || 'Unnamed contact'} / {review.number}</p>
       <p>Matching activity from {review.first} through {review.last} (UTC).</p>
-      <p>This changes the phone match across this case and runs the original question in a new chat.
+      <p>{reviewOnly ? 'This updates the phone match for this case. You can review its effect before rerunning.' :
+          'This changes the phone match across this case and runs the original question in a new chat.'}
         Saved answers stay unchanged. Reopen this original count to undo a confirmation.</p>
       <button className={button} disabled={saving || busy} onClick={() => decide(confirmed ? 'undo' : 'confirm')}>
-        {saving ? 'Checking match...' : confirmed ? 'Undo and recalculate' : 'Confirm and recalculate'}
+        {saving ? 'Checking match...' : reviewOnly ? (confirmed ? 'Undo match' : 'Confirm match') :
+          confirmed ? 'Undo and recalculate' : 'Confirm and recalculate'}
       </button>
     </>}
     {' '}<button className={button} disabled={saving} onClick={onSkip}>Skip</button>
@@ -108,7 +110,7 @@ function IdentityReview({ review, caseId, collectionId, onRecount, totals, busy,
   </section>;
 }
 
-export default function SavedCountRecords({ caseId, citation, onRecount, busy }) {
+export default function SavedCountRecords({ caseId, citation, onRecount, busy, reviewOnly = false }) {
   const { getAccessToken } = useEvidenceAuth();
   const [skipped, setSkipped] = useState(false);
   const [subset, setSubset] = useState(citation.subset);
@@ -183,11 +185,11 @@ export default function SavedCountRecords({ caseId, citation, onRecount, busy })
       <button className={button} onClick={() => { setError(false); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !page ? <p>Loading records…</p> : <>
       {!skipped && page.identity_review && onRecount && page.totals &&
-        <IdentityReview review={page.identity_review} caseId={caseId} collectionId={citation.collection_id}
+        <IdentityReview reviewOnly={reviewOnly} review={page.identity_review} caseId={caseId} collectionId={citation.collection_id}
           onRecount={onRecount} totals={page.totals} busy={busy} button={button} onSkip={() => setSkipped(true)} />}
       {!page.complete && <p>{page.exclusion_note || 'This saved count is partial.'}</p>}
       {page.duplicates > 0 && <p>Duplicate copies grouped: {page.duplicates}</p>}
-      {onRecount && typeof page.recount_question === 'string' && page.recount_question && page.totals &&
+      {!reviewOnly && onRecount && typeof page.recount_question === 'string' && page.recount_question && page.totals &&
         <details className="rounded border p-3">
           <summary className="cursor-pointer font-semibold">Has the evidence changed?</summary>
           <p className="my-2">Run the original question against the current case records. This keeps the saved answer and its sources unchanged.</p>

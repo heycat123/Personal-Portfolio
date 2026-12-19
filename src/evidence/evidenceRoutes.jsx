@@ -18,6 +18,7 @@ import DocumentsPage from './pages/DocumentsPage';
 import EntityDetailPage from './pages/EntityDetailPage';
 import EntitiesPage from './pages/EntitiesPage';
 import HealthPage from './pages/HealthPage';
+import IntegrationsPage from './pages/IntegrationsPage';
 import IntakePage from './pages/IntakePage';
 import InvitationSplashPage from './pages/InvitationSplashPage';
 import InvitationsPage from './pages/InvitationsPage';
@@ -307,6 +308,7 @@ export default function EvidenceRoutes({ darkTheme, setDarkTheme }) {
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="documents" element={<DocumentsPage />} />
             <Route path="documents/:fileId" element={<DocumentDetailPage />} />
+            <Route path="integrations" element={<ContributorRoute><IntegrationsPage /></ContributorRoute>} />
             <Route path="intake" element={<ContributorRoute><IntakePage /></ContributorRoute>} />
             <Route path="jobs" element={<OperationsRoute><JobsPage /></OperationsRoute>} />
             <Route path="jobs/:jobId" element={<OperationsRoute><JobDetailPage /></OperationsRoute>} />

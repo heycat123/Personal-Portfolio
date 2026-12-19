@@ -1,5 +1,6 @@
 import {
   Activity,
+  Plug,
   Briefcase,
   ClipboardCheck,
   ContactRound,
@@ -25,6 +26,7 @@ import { evidenceCasePath } from '../utils/caseRouting';
 const NAV_ITEMS = [
   { group: 'Workspace', label: 'My Cases', to: '/evidence/cases', icon: Briefcase },
   { group: 'Workspace', label: 'Case Home', path: 'dashboard', icon: LayoutDashboard },
+  { group: 'Workspace', label: 'Integrations', path: 'integrations', icon: Plug, requiresContribute: true },
   { group: 'Workspace', label: 'Documents', path: 'documents', icon: FileText },
   { group: 'Workspace', label: 'Ask Documents', path: 'query', icon: MessageSquare },
   { group: 'Review', label: 'Document categories', path: 'document-categories', icon: ClipboardCheck, requiresContribute: true },
