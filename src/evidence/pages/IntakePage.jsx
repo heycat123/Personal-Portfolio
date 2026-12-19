@@ -1,6 +1,6 @@
 import { CheckCircle2, ChevronRight, ExternalLink, Eye, FileText, FileUp, Folder, FolderOpen, Link2, Lock, MinusCircle, PlusCircle, RefreshCw, Search, Unlink, UploadCloud, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import EvidenceHealth from '../components/EvidenceHealth';
 import ErrorPanel from '../components/ErrorPanel';
 import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
@@ -107,6 +107,10 @@ function uploadItemId(selectedFile, index) {
 
 export default function IntakePage() {
   const { caseId } = useParams();
+  const { hash } = useLocation();
+  const scrollToAction = useCallback(node => {
+    if (node && hash === '#' + node.id) node.scrollIntoView();
+  }, [hash]);
   const { getAccessToken } = useEvidenceAuth();
   const { recordFingerprint } = useApiStatus();
   const { t } = useLocaleSettings();
@@ -640,7 +644,9 @@ export default function IntakePage() {
         presign: { upload: result.data?.upload, presign: { key: result.data?.storage?.key } },
         upload: { ok: Boolean(result.data?.storage?.ok), status: result.status },
         register: result.data?.registration,
-        connectorMessage: processingResult?.job?.job_id || processingResult?.existing_job?.job_id
+        connectorMessage: result.data?.detection
+          ? `Google Drive import · ${result.data.detection.label}. ${result.data.detection.basis} Review in Integrations.`
+          : processingResult?.job?.job_id || processingResult?.existing_job?.job_id
           ? 'Google Drive file imported and processing started automatically.'
           : 'Google Drive file imported. Processing may continue in the background.',
       }));
@@ -994,6 +1000,7 @@ export default function IntakePage() {
         updateUploadItem(item.id, {
           status: registerResult.data?.already_registered ? 'already_registered' : 'propagation_queued',
           progress: 100,
+          detection: registerResult.data?.detection,
           upload: registerResult.data?.upload,
           job: registerResult.data?.job,
           message: registerResult.data?.display_message || 'Propagation is queued.',
@@ -1132,7 +1139,7 @@ export default function IntakePage() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
-          <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-[#101820]">
+          <section ref={scrollToAction} id="accounts" className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-[#101820]">
             <div className="mb-5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="rounded-md border border-gray-200 p-2 text-gray-600 dark:border-gray-700 dark:text-gray-300">
@@ -1859,7 +1866,7 @@ export default function IntakePage() {
             ) : null}
           </section>
 
-          <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-[#101820]">
+          <section ref={scrollToAction} id="upload" className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-[#101820]">
             <div className="mb-5 flex items-center gap-3">
               <div className="rounded-md border border-gray-200 p-2 text-gray-600 dark:border-gray-700 dark:text-gray-300">
                 <FileUp size={18} aria-hidden="true" />
@@ -1933,6 +1940,8 @@ export default function IntakePage() {
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0">
                             <p className="break-all text-sm font-semibold text-gray-950 dark:text-white">{item.name}</p>
+                            {item.detection && <p className="text-sm">{item.detection.label} · {item.detection.basis}{' '}
+                              <Link className="underline" to={`/evidence/cases/${caseId}/integrations?provider=${item.detection.provider}`}>Review provider</Link></p>}
                             <p className="text-xs text-gray-600 dark:text-gray-400">
                               {item.type || 'application/octet-stream'} · {formatBytes(item.size)}
                             </p>

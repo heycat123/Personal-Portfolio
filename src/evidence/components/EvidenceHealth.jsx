@@ -78,6 +78,7 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
       {scan?.issues.length > 0 && <p role="alert">Some files could not be checked. Saved results may be incomplete.</p>}
       {identity && <div className="space-y-2">
         <h3 className="break-all font-semibold">{identity.name}</h3>
+        {identity.receipt && <p>{({ appclose: 'AppClose · Records PDF', whatsapp: 'WhatsApp · Text export', backup: 'SMS Backup & Restore · XML' })[identity.receipt.provider] || 'Unknown provider'} · Google Drive</p>}
         <p>{({
           restore_original: 'This file was imported before. We couldn’t find a saved original. Restore it from Drive without adding the records again.',
           reuse: 'The saved original matches this Drive file. No second copy is needed.',
@@ -98,6 +99,7 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
       {!status?.large && !identity && !busy && !error && !file && <p>No current file verified for this selection.</p>}
       {file && <>
         <h3 className="break-all font-semibold">{file.name}</h3>
+        {file.receipt && <p>{({ appclose: 'AppClose · Records PDF', whatsapp: 'WhatsApp · Text export', backup: 'SMS Backup & Restore · XML' })[file.receipt.provider] || 'Unknown provider'} · {file.receipt.methods.join(', ')}</p>}
         <p>Saved original · Version {file.revision}</p>
         {file.result.unavailable ? <p role="alert">This saved version could not be verified. Check the source before retrying.</p> :
           ['failed', 'copied'].includes(file.state) ?

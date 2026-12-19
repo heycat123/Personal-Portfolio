@@ -523,6 +523,23 @@ export const evidenceApi = {
     request(casePath(caseId, '/documents/presign-upload'), { ...options, method: 'POST', body: payload }),
   registerDocumentUpload: (caseId, payload, options) =>
     request(casePath(caseId, '/documents/register-upload'), { ...options, method: 'POST', body: payload }),
+  integrations: (caseId, options) => request(casePath(caseId, '/integrations'), options),
+  checkAnswerChanges: (caseId, offset, options) =>
+    request(casePath(caseId, `/integrations/changes?offset=${offset}`), options),
+  rerunChangedAnswer: (caseId, key, token, options) =>
+    request(casePath(caseId, `/integrations/changes/${encodeURIComponent(key)}/rerun`),
+      { ...options, method: 'POST', body: { token } }),
+  createUpgradePreview: (caseId, stage, options) =>
+    request(casePath(caseId, '/integrations/previews'), { ...options, method: 'POST', body: { stage } }),
+  getUpgradePreview: (caseId, id, options) =>
+    request(casePath(caseId, `/integrations/previews/${encodeURIComponent(id)}`), options),
+  reviewFormat: (caseId, file, body, options) => request(
+    casePath(caseId, `/integrations/${encodeURIComponent(file.upload_id)}/${encodeURIComponent(file.digest)}/review`),
+    { ...options, method: 'POST', body }),
+  integrationHistory: (caseId, file, options) => request(
+    casePath(caseId, `/integrations/${encodeURIComponent(file.upload_id)}/${encodeURIComponent(file.digest)}/history`), options),
+  integrationOriginal: (caseId, file, options) => requestBlob(
+    casePath(caseId, `/integrations/${encodeURIComponent(file.upload_id)}/${encodeURIComponent(file.digest)}/original`), options),
   getSourceConnectors: (caseId, options) => request(casePath(caseId, '/source-connectors'), options),
   authorizeGoogleDrive: (caseId, payload, options) =>
     request(casePath(caseId, '/source-connectors/google-drive/authorize'), { ...options, method: 'POST', body: payload }),
