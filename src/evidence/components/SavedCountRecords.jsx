@@ -147,7 +147,7 @@ function PdfOriginal({ source }) {
     {error && <p role="alert">Could not verify this original. Try again.</p>}</div>;
 }
 
-export default function SavedCountRecords({ caseId, citation, onRecount, busy, reviewOnly = false }) {
+export default function SavedCountRecords({ caseId, citation, onRecount, onSaved, busy, reviewOnly = false }) {
   const { getAccessToken } = useEvidenceAuth();
   const [skipped, setSkipped] = useState(false);
   const [subset, setSubset] = useState(citation.subset);
@@ -222,8 +222,9 @@ export default function SavedCountRecords({ caseId, citation, onRecount, busy, r
     {error ? <div role="alert">{error}{' '}
       <button className={button} onClick={() => { setError(false); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !page ? <p>Loading records…</p> : <>
-      {!reviewOnly && !page.identity_recount && page.totals && start === 0 &&
-        <IdentityImpact key={caseId + ':' + citation.collection_id} caseId={caseId}
+      {!reviewOnly && (!page.identity_recount || (page.manual_review && onSaved)) && page.totals && start === 0 &&
+        <IdentityImpact onSaved={page.manual_review ? onSaved : undefined}
+          label={page.identity_recount ? 'Review AppClose decision' : undefined} key={caseId + ':' + citation.collection_id} caseId={caseId}
           collectionId={citation.collection_id} button={button}
           openSaved={hash => setOriginal({ ref: { collection_id: citation.collection_id, raw_anchor_id: hash } })} />}
       {!skipped && page.identity_review && onRecount && page.totals &&

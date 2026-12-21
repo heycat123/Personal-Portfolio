@@ -35,7 +35,7 @@ function Match({ data, match, openSaved, openFile, button }) {
     </div>
     {match.blocked && <p role="alert">An existing decision or ambiguous participant needs review. Additions are on hold.</p>}
     <div className="grid gap-2 sm:grid-cols-2">
-      <Totals label="Saved count" value={data.baseline} />
+      <Totals label="Original count" value={data.baseline} />
       <Totals label="If linked" value={match.projected} />
     </div>
     <p>Saved sources · {data.channels.map(c =>
@@ -63,7 +63,11 @@ function Match({ data, match, openSaved, openFile, button }) {
   </div>;
 }
 
-export default function IdentityImpact({ caseId, collectionId, openSaved, button, label }) {
+export default function IdentityImpact({ caseId, collectionId, openSaved, button, label, onSaved }) {
+  const [review, setReview] = useState(null);
+  const group = review?.groups?.[0];
+  const delta = review?.delta;
+  const decide = choice => request(null, null, { choice, token: choice === 'apply' ? delta.token : group.token });
   const { getAccessToken } = useEvidenceAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -71,7 +75,7 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
   const pending = useRef(null);
   useEffect(() => () => pending.current?.abort(), []);
 
-  async function request(file, page) {
+  async function request(file, page, action) {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -99,6 +103,11 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
         link.rel = 'noopener noreferrer';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } else if (onSaved) {
+        const response = await evidenceApi.manualIdentity(caseId, collectionId, action, options);
+        if (controller.signal.aborted) return;
+        setReview(response.data);
+        setData(response.data.evidence || null);
       } else {
         const response = await evidenceApi.getIdentityImpact(caseId, collectionId, options);
         if (!controller.signal.aborted) setData(response.data);
@@ -115,13 +124,41 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
     }
   }
 
+  if (review?.latest_chat) return <div role="status" className="space-y-2 rounded-lg border p-3">
+    <p>A newer answer exists for this question. Review the names there.</p>
+    <button className={button} onClick={() => onSaved(review.latest_chat)}>Open latest answer</button>
+  </div>;
+
+  if (review?.conversation_id) return <div role="status" className="space-y-2 rounded-lg border p-3">
+    <p>Recount saved in a new chat. This answer is unchanged.</p>
+    <button className={button} onClick={() => onSaved(review.conversation_id)}>Open corrected answer</button>
+  </div>;
+
   return <section aria-label="Identity impact" className="space-y-2 rounded-lg border p-3">
     <button className={button} disabled={busy} onClick={() => data ? setData(null) : request()}>
       {busy ? 'Checking evidence…' : data ? 'Close preview' : label || 'Preview possible AppClose matches'}
     </button>
     {error && <p role="alert">{error}</p>}
     {data && (!data.matches.length ? <p>No comparable names in the available AppClose originals.</p> : <>
-      <p>{data.start} – {data.end} (UTC) · Preview only. No identity or count changes.</p>
+      <p>{data.start} – {data.end} (UTC) · {group
+        ? 'Your decision applies only to this pair of participants, period and these exports. Saved answers stay unchanged.'
+        : 'Preview only. No identity or count changes.'}</p>
+      {group && <div className="space-y-2 rounded-lg border p-3">
+        <h4 className="font-semibold">Are {review.original_name} and {review.candidate} the same person?</h4>
+        <p>Choose to save your decision. You can undo it here.</p>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={busy || group.state === 'same'} onClick={() => decide('same')}>Same person</button>
+          <button className={button} disabled={busy || group.state === 'different'} onClick={() => decide('different')}>Different people</button>
+          {['same', 'different'].includes(group.state) &&
+            <button className={button} disabled={busy} onClick={() => decide('undo')}>Undo decision</button>}
+        </div>
+        <p role="status">{{ same: 'Saved as the same person.', different: 'Saved as different people.', undo: 'Decision withdrawn.' }[group.state]}</p>
+        {delta?.token ? <>
+          <p>{delta.previous} → {delta.current} records · {delta.added} added · {delta.removed} removed</p>
+          <p>Save the recount as a new chat.</p>
+          <button className={button} disabled={busy} onClick={() => decide('apply')}>Apply and recount</button>
+        </> : delta && <p>This answer already has the matching records.</p>}
+      </div>}
       {data.partial && <p>The saved count has exclusions. Those limits still apply.</p>}
       {data.matches.map(m => <Match key={m.side + m.candidate} match={m} data={data}
         openSaved={openSaved} openFile={request} button={button} />)}
