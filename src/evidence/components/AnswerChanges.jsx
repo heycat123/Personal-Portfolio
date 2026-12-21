@@ -36,7 +36,7 @@ export default function AnswerChanges({ caseId }) {
     try {
       const token = await getAccessToken();
       const options = { token, signal: AbortSignal.timeout(30000) };
-      if (item) await evidenceApi.rerunChangedAnswer(caseId, item.key, item.delta.token, options);
+      if (item) await evidenceApi.rerunChangedAnswer(caseId, item.key, item.delta.token, options, item.delta.identity);
       const { data } = await evidenceApi.checkAnswerChanges(caseId, offset, options);
       setPage({ ...data, offset });
     } catch (error) {
@@ -59,7 +59,7 @@ export default function AnswerChanges({ caseId }) {
         return <div key={item.key} className="space-y-3 border-t pt-4">
           <h3 className="font-semibold">{item.question}</h3>
           {delta?.token ? <div className="rounded-lg bg-sky-50 p-4 dark:bg-sky-950">
-            <p>Your saved answer counted {delta.previous}. The index now shows {delta.current}.</p>
+            <p>Your saved answer counted {delta.previous}. {delta.identity ? 'With the identity decision the count would be' : 'The index now shows'} {delta.current}.</p>
             <details className="mt-2 space-y-2">
               <summary className="cursor-pointer font-medium">Review changes</summary>
               {delta.reviewed_match && <p>A reviewed phone number match affects this answer.</p>}

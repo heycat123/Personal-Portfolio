@@ -33,6 +33,7 @@ import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
 import RequestFingerprint from '../components/RequestFingerprint';
 import StatusBadge from '../components/StatusBadge';
 import { useApiStatus } from '../context/ApiStatusContext';
+import IdentityResolution from '../components/IdentityResolution';
 import SavedCountRecords from '../components/SavedCountRecords';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { useLocaleSettings } from '../context/LocaleContext';
@@ -736,6 +737,8 @@ function AgenticSummary({ result, t }) {
 }
 
 function QueryMessage({
+  activeIdentity,
+  onOpenRecount,
   message,
   caseId,
   currentUserName,
@@ -1034,6 +1037,10 @@ function QueryMessage({
                 {packetArtifactError ? t('Answer artifact could not be saved to the packet. Try again.') : t(packetArtifactMessage)}
               </div>
             ) : null}
+            {activeIdentity && result?.count_collection_id && import.meta.env.VITE_EVIDENCE_LOCAL_IDENTITY === 'true' && (
+              <IdentityResolution key={caseId + ':' + result.count_collection_id}
+                caseId={caseId} collectionId={result.count_collection_id} onSaved={onOpenRecount} />
+            )}
             <InlineAnswer answer={result?.answer} citations={citations} onOpenCitation={onOpenCitation} />
             {result?.count_collection_id && (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -3124,8 +3131,10 @@ export default function QueryPage() {
           ) : null}
 
           {hasMessages ? (
-            messages.map((message) => (
+            messages.map((message, index) => (
               <QueryMessage
+                activeIdentity={index === messages.length - 1}
+                onOpenRecount={async id => { await refreshConversations(); await loadConversation(id); }}
                 key={message.id}
                 message={message}
                 caseId={caseId}

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { evidenceApi } from '../services/evidenceApi';
 
+import IdentityImpact from './IdentityImpact';
+
 function OriginalRecord({ text }) {
   let record;
   try {
@@ -110,6 +112,41 @@ function IdentityReview({ reviewOnly, review, caseId, collectionId, onRecount, t
   </section>;
 }
 
+function PdfOriginal({ source }) {
+  const { getAccessToken } = useEvidenceAuth();
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function open() {
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError(false);
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const token = await getAccessToken();
+      const { blob } = await evidenceApi.integrationOriginal(source.caseId, source.file, { token, signal: controller.signal });
+      if (!blob?.size || controller.signal.aborted) throw new Error();
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url + '#page=' + source.page;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      setError(true);
+    } finally {
+      clearTimeout(timer);
+      setBusy(false);
+    }
+  }
+  return <div><button className="underline" disabled={busy} onClick={open}>
+    {busy ? 'Checking PDF…' : 'Open AppClose PDF on page ' + source.page}</button>
+    {error && <p role="alert">Could not verify this original. Try again.</p>}</div>;
+}
+
 export default function SavedCountRecords({ caseId, citation, onRecount, busy, reviewOnly = false }) {
   const { getAccessToken } = useEvidenceAuth();
   const [skipped, setSkipped] = useState(false);
@@ -164,6 +201,7 @@ export default function SavedCountRecords({ caseId, citation, onRecount, busy, r
           <p>From {original.source.sender} to {original.source.recipient}</p>
           {original.source.kind === 'call' && <p>Call outcome · {original.source.outcome}</p>}
           <p className="whitespace-pre-wrap break-words">{original.source.text}</p>
+          {original.source.file && <PdfOriginal source={{ ...original.source, caseId }} />}
           <p className="break-all text-xs">Export {original.source.source_export_id} · Record {original.source.source_record_id}</p>
         </> : <OriginalRecord text={original.source.text} />}
       </> : original.message ? <div role="alert">{original.message}{' '}
@@ -184,6 +222,10 @@ export default function SavedCountRecords({ caseId, citation, onRecount, busy, r
     {error ? <div role="alert">{error}{' '}
       <button className={button} onClick={() => { setError(false); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !page ? <p>Loading records…</p> : <>
+      {!reviewOnly && !page.identity_recount && page.totals && start === 0 &&
+        <IdentityImpact key={caseId + ':' + citation.collection_id} caseId={caseId}
+          collectionId={citation.collection_id} button={button}
+          openSaved={hash => setOriginal({ ref: { collection_id: citation.collection_id, raw_anchor_id: hash } })} />}
       {!skipped && page.identity_review && onRecount && page.totals &&
         <IdentityReview reviewOnly={reviewOnly} review={page.identity_review} caseId={caseId} collectionId={citation.collection_id}
           onRecount={onRecount} totals={page.totals} busy={busy} button={button} onSkip={() => setSkipped(true)} />}
@@ -202,6 +244,7 @@ export default function SavedCountRecords({ caseId, citation, onRecount, busy, r
       {page.items.map((item, index) => item.status === 'unavailable'
         ? <p key={index}>This record is no longer available.</p>
         : <article className="space-y-1 border-t py-3" key={item.event_id}>
+          {item.appclose && <p>AppClose</p>}
           <h4 className="font-semibold">{item.date} · {item.kind === 'call' ? 'Call' : 'Message'}</h4>
           <p>From {item.sender} to {item.recipient}</p>
           {item.outcome && <p>Call outcome · {item.outcome}</p>}
