@@ -1,6 +1,7 @@
 import { CheckCircle2, ChevronRight, ExternalLink, Eye, FileText, FileUp, Folder, FolderOpen, Link2, Lock, MinusCircle, PlusCircle, RefreshCw, Search, Unlink, UploadCloud, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { DeferredIdentities } from '../components/IdentityResolution';
 import EvidenceHealth from '../components/EvidenceHealth';
 import ErrorPanel from '../components/ErrorPanel';
 import NeedsAttentionPanel from '../components/NeedsAttentionPanel';
@@ -1089,6 +1090,9 @@ export default function IntakePage() {
         </section>
       ))}
 
+      {import.meta.env.VITE_EVIDENCE_LOCAL_IDENTITY === 'true' && canContribute && (
+        <DeferredIdentities key={caseId} caseId={caseId} />
+      )}
       {import.meta.env.VITE_EVIDENCE_HEALTH === 'true' && canContribute && activeGoogleConnection?.owned_by_current_user && (
         <EvidenceHealth key={caseId + ':' + activeGoogleConnection.source_connection_id}
           caseId={caseId} connection={activeGoogleConnection.source_connection_id} getAccessToken={getAccessToken} />

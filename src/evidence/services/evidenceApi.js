@@ -416,6 +416,13 @@ export const evidenceApi = {
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/identity`), {
       ...options, method: 'POST', body: payload,
     }),
+  resolveIdentity: (caseId, collectionId, body, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/identity-resolution`), {
+      ...options, method: 'POST', body,
+    }),
+  deferredIdentities: (caseId, options) => request(casePath(caseId, '/query/identity-deferred'), options),
+  getIdentityImpact: (caseId, collectionId, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/identity-impact`), options),
   getSavedCount: (caseId, collectionId, query, options) =>
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}`), { ...options, query }),
   getQuerySource: (caseId, anchorId, contentHash, decisionIds = [], options = {}) =>
@@ -526,9 +533,9 @@ export const evidenceApi = {
   integrations: (caseId, options) => request(casePath(caseId, '/integrations'), options),
   checkAnswerChanges: (caseId, offset, options) =>
     request(casePath(caseId, `/integrations/changes?offset=${offset}`), options),
-  rerunChangedAnswer: (caseId, key, token, options) =>
+  rerunChangedAnswer: (caseId, key, token, options, identity = false) =>
     request(casePath(caseId, `/integrations/changes/${encodeURIComponent(key)}/rerun`),
-      { ...options, method: 'POST', body: { token } }),
+      { ...options, method: 'POST', body: identity ? { token, identity } : { token } }),
   createUpgradePreview: (caseId, stage, options) =>
     request(casePath(caseId, '/integrations/previews'), { ...options, method: 'POST', body: { stage } }),
   getUpgradePreview: (caseId, id, options) =>
