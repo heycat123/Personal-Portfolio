@@ -155,9 +155,11 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
         <p role="status">{{ same: 'Saved as the same person.', different: 'Saved as different people.', undo: 'Decision withdrawn.' }[group.state]}</p>
         {delta?.token ? <>
           <p>{delta.previous} → {delta.current} records · {delta.added} added · {delta.removed} removed</p>
+          {delta.changed > 0 && <p>Updated call outcomes · {delta.changed}</p>}
+          {delta.call_outcomes && <p>Calls after recount · {delta.call_outcomes.answered} answered · {delta.call_outcomes.unanswered} unanswered · {delta.call_outcomes.unknown} unknown</p>}
           <p>Save the recount as a new chat.</p>
           <button className={button} disabled={busy} onClick={() => decide('apply')}>Apply and recount</button>
-        </> : delta && <p>This answer already has the matching records.</p>}
+        </> : delta && <p>The records and call outcomes are up to date.</p>}
       </div>}
       {data.partial && <p>The saved count has exclusions. Those limits still apply.</p>}
       {data.matches.map(m => <Match key={m.side + m.candidate} match={m} data={data}
