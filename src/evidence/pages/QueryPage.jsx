@@ -1101,7 +1101,7 @@ function QueryMessage({
   );
 }
 
-function CitationDrawer({ drawer, caseId, onClose, onRecount, busy, t }) {
+function CitationDrawer({ drawer, caseId, onClose, onRecount, onSaved, busy, t }) {
   if (!drawer.open) {
     return null;
   }
@@ -1130,7 +1130,7 @@ function CitationDrawer({ drawer, caseId, onClose, onRecount, busy, t }) {
 
         {drawer.error ? <ErrorPanel title="Document preview failed" error={drawer.error} /> : null}
         {drawer.citation?.version === 'saved_directed_count.v1' ? (
-          <SavedCountRecords onRecount={onRecount} busy={busy} key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
+          <SavedCountRecords onSaved={onSaved} onRecount={onRecount} busy={busy} key={drawer.citation.collection_id + drawer.citation.subset} caseId={caseId} citation={drawer.citation} />
         ) : drawer.citation?.source_type === 'communication_contact_occurrence_count' ? (
           <Panel title={t('Generated communication summary')}>
             <p>{t('This is a calculation from the earlier answer. The complete list of contributing records was not saved.')}</p>
@@ -3320,7 +3320,11 @@ export default function QueryPage() {
         onSave={saveAnswerToPacketArtifact}
         t={t}
       />
-      <CitationDrawer onRecount={runQuery} busy={state.running} drawer={drawer} caseId={caseId} onClose={() => setDrawer((current) => ({ ...current, open: false }))} t={t} />
+      <CitationDrawer onSaved={async id => {
+        setDrawer(current => ({ ...current, open: false }));
+        await refreshConversations();
+        await loadConversation(id);
+      }} onRecount={runQuery} busy={state.running} drawer={drawer} caseId={caseId} onClose={() => setDrawer((current) => ({ ...current, open: false }))} t={t} />
     </div>
   );
 }
