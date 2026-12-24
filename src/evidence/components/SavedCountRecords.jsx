@@ -199,6 +199,7 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
         {original.source.source_record_id ? <>
           {original.source.reviewed_name && <p>Confirmed {original.source.reviewed_side} match: {original.source.reviewed_name}</p>}
           <p>From {original.source.sender} to {original.source.recipient}</p>
+          {original.source.confirmed_recipient && <p>Recipient confirmed by the reviewer. AppClose omitted the recipient.</p>}
           {original.source.kind === 'call' && <p>Call outcome · {original.source.outcome}</p>}
           <p className="whitespace-pre-wrap break-words">{original.source.text}</p>
           {original.source.file && <PdfOriginal source={{ ...original.source, caseId }} />}
@@ -249,6 +250,7 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
           <h4 className="font-semibold">{item.date} · {item.kind === 'call' ? 'Call' : 'Message'}</h4>
           <p>From {item.sender} to {item.recipient}</p>
           {item.outcome && <p>Call outcome · {item.outcome}</p>}
+          {item.confirmed_recipient && <p>Recipient confirmed by the reviewer{Number.isInteger(item.ring_seconds) && <> · Rang for {item.ring_seconds}s</>} · Cancelled by caller</p>}
           {item.originals.map((ref, position) => <button key={ref.raw_anchor_id} className={button}
             onClick={() => setOriginal({ ref })}>Open original {item.originals.length > 1 ? position + 1 : ''}</button>)}
         </article>)}

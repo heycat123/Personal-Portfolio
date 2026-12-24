@@ -67,6 +67,14 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
   const [review, setReview] = useState(null);
   const group = review?.groups?.[0];
   const delta = review?.delta;
+  const preview = review?.call_preview;
+  const first = preview?.calls?.[0];
+  const proposal = group?.state === 'same' && preview?.delta?.token && preview.delta.call_outcomes
+    && first?.recipient && first.sender && Array.isArray(preview.calls)
+    && preview.calls.every(call => call?.recipient === first.recipient && call.sender === first.sender
+      && call.call_review?.peer === first.recipient && Number.isInteger(call.call_review.ring_seconds)
+      && Array.isArray(call.references) && call.references.length === 2
+      && call.references.every(ref => review.evidence?.files?.[ref?.file])) ? preview : null;
   const decide = choice => request(null, null, { choice, token: choice === 'apply' ? delta.token : group.token });
   const { getAccessToken } = useEvidenceAuth();
   const [data, setData] = useState(null);
@@ -106,6 +114,9 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
       } else if (onSaved) {
         const response = await evidenceApi.manualIdentity(caseId, collectionId, action, options);
         if (controller.signal.aborted) return;
+        if (action?.choice === 'confirm_calls' && !response.data?.conversation_id) {
+          throw new Error('Missing recount receipt');
+        }
         setReview(response.data);
         setData(response.data.evidence || null);
       } else {
@@ -153,13 +164,32 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
             <button className={button} disabled={busy} onClick={() => decide('undo')}>Undo decision</button>}
         </div>
         <p role="status">{{ same: 'Saved as the same person.', different: 'Saved as different people.', undo: 'Decision withdrawn.' }[group.state]}</p>
+        {proposal && <div className="space-y-2 rounded-lg border p-3">
+          <h5 className="font-semibold">Were these {proposal.calls.length} unanswered calls from {proposal.calls[0].sender} to {proposal.calls[0].recipient}?</h5>
+          <p>AppClose omits the recipient. Chat and call history agree on the caller, time and ringing duration.
+            The caller cancelled while ringing. This does not mean the recipient declined.</p>
+          <details>
+            <summary className="cursor-pointer">Review calls and original pages</summary>
+            {proposal.calls.map(call => <div key={JSON.stringify(call.references)} className="border-t py-2">
+              <p>{call.date} {call.time} UTC · Proposed recipient {call.recipient} · Rang for {call.call_review.ring_seconds}s</p>
+              {call.references.map(ref => <button key={JSON.stringify(ref)} disabled={busy}
+                className="block text-left underline" onClick={() => request(data.files[ref.file], ref.page)}>
+                {data.files[ref.file].name} · p. {ref.page} · entry {ref.entry}
+              </button>)}
+            </div>)}
+          </details>
+          <p>With confirmation · {proposal.delta.previous} → {proposal.delta.current} records · {proposal.delta.call_outcomes.unanswered} unanswered calls in total</p>
+          <button className={button} disabled={busy} onClick={() => request(null, null,
+            { choice: 'confirm_calls', token: proposal.delta.token })}>Confirm recipient and save recount</button>
+          <p>If unsure, leave these calls out. Your saved answer stays unchanged.</p>
+        </div>}
         {delta?.token ? <>
           <p>{delta.previous} → {delta.current} records · {delta.added} added · {delta.removed} removed</p>
           {delta.changed > 0 && <p>Updated call outcomes · {delta.changed}</p>}
           {delta.call_outcomes && <p>Calls after recount · {delta.call_outcomes.answered} answered · {delta.call_outcomes.unanswered} unanswered · {delta.call_outcomes.unknown} unknown</p>}
-          <p>Save the recount as a new chat.</p>
+          <p>{proposal ? 'Save without the calls awaiting confirmation.' : 'Save the recount as a new chat.'}</p>
           <button className={button} disabled={busy} onClick={() => decide('apply')}>Apply and recount</button>
-        </> : delta && <p>The records and call outcomes are up to date.</p>}
+        </> : preview && !proposal ? <p role="alert">Call details are incomplete. Reopen the preview to check them.</p> : delta && !proposal && <p>The records and call outcomes are up to date.</p>}
       </div>}
       {data.partial && <p>The saved count has exclusions. Those limits still apply.</p>}
       {data.matches.map(m => <Match key={m.side + m.candidate} match={m} data={data}
