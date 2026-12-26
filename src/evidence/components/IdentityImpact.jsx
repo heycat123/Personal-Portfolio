@@ -1,3 +1,4 @@
+import ConversationRoles from './ConversationRoles';
 import { useEffect, useRef, useState } from 'react';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { evidenceApi } from '../services/evidenceApi';
@@ -16,8 +17,10 @@ function Match({ data, match, openSaved, openFile, button }) {
   const before = match.side === 'sender' ? data.actor : data.recipient;
   const from = match.side === 'sender' ? match.candidate : data.actor;
   const to = match.side === 'recipient' ? match.candidate : data.recipient;
+  const excluded = match.entries.filter(e => e.excluded_call);
   const groups = [
-    ['forward', 'Would add', e => !e.reasons.length && e.direction === 'forward'],
+    ...(excluded.length ? [['calls', 'Excluded calls', e => e.excluded_call]] : []),
+    ['forward', match.confirmed_calls ? 'Included' : 'Would add', e => !e.reasons.length && e.direction === 'forward'],
     ['reverse', 'Reverse direction', e => !e.reasons.length && e.direction === 'reverse'],
     ['held', 'Needs review', e => e.reasons.length],
     ['overlap', 'Overlap', e => e.copies > 0 || e.reasons.includes('possible repeated record')],
@@ -25,6 +28,14 @@ function Match({ data, match, openSaved, openFile, button }) {
   const rows = match.entries.filter(groups.find(g => g[0] === filter)[2]);
   return <div className="space-y-3 border-t pt-3">
     <h4 className="font-semibold">{before} and {match.candidate}</h4>
+    {excluded.length > 0 && <div className="space-y-1 rounded-lg border p-3">
+      <button className={button} onClick={() => { setFilter('calls'); setLimit(15); }}>
+        Review {excluded.length} excluded call {excluded.length === 1 ? 'entry' : 'entries'}
+      </button>
+      <p>The export does not name the recipient for these calls by {from}.
+        Ring time measures waiting. A duration alone cannot tell us who answered.</p>
+      {excluded.some(e => !e.zone) && <p>For entries without a time zone, request a detailed AppClose export with UTC call history.</p>}
+    </div>}
     <p>Both person records list “{match.shared.join('”, “')}”. A shared name alone cannot establish identity.
       The case lists them separately. Repeated exports add no independent support.</p>
     <div className="grid gap-2 sm:grid-cols-2">
@@ -36,22 +47,27 @@ function Match({ data, match, openSaved, openFile, button }) {
     {match.blocked && <p role="alert">An existing decision or ambiguous participant needs review. Additions are on hold.</p>}
     <div className="grid gap-2 sm:grid-cols-2">
       <Totals label="Original count" value={data.baseline} />
-      <Totals label="If linked" value={match.projected} />
+      <Totals label={match.confirmed_calls ? 'Saved recount' : 'If linked'} value={match.projected} />
     </div>
     <p>Saved sources · {data.channels.map(c =>
       `${c.platform === 'sms' ? 'Phone' : c.platform === 'whatsapp' ? 'WhatsApp' : c.platform} · ${c.records} ${c.kind === 'call' ? 'calls' : 'messages'}`).join(' / ')}</p>
-    <p><strong>AppClose would add {match.added.records} records</strong> · {match.added.calls} calls and {match.added.messages} messages
-      on {match.added.days} active days. {match.projected.days - data.baseline.days} new active days.</p>
+    <p><strong>{match.confirmed_calls ? 'AppClose contributed' : 'AppClose would add'} {match.added.records} records</strong> · {match.added.calls} calls and {match.added.messages} messages
+      on {match.added.days} verified activity days. {match.projected.days - data.baseline.days} new verified days.
+      {match.uncertain_included > 0 && <> {match.uncertain_included} included records have an uncertain UTC day.</>}</p>
     <p>Other direction, excluded · {match.reverse.calls} calls and {match.reverse.messages} messages on {match.reverse.days} active days.</p>
     <p>Held out for {from} · {match.uncertain_time} records without a verified time zone and {match.missing_peer} without a verified recipient.</p>
-    <p>{match.overlap} likely repeat copies grouped by participants, displayed time and text.
-      Missing time zones remain unverified. Calls without both participants stay out of the count.</p>
+    <p>{match.overlap} likely repeat copies grouped after checking the conversation, time and original evidence.
+      Missing time zones remain unverified. Calls with an unconfirmed recipient stay out of the count.</p>
     <div className="flex flex-wrap gap-1">{groups.map(([id, label, test]) =>
       <button key={id} className={button + ' aria-pressed:font-bold'} aria-pressed={filter === id}
         onClick={() => { setFilter(id); setLimit(15); }}>{label} ({match.entries.filter(test).length})</button>)}</div>
     {!rows.length && <p>No records in this group for the selected period.</p>}
     {rows.slice(0, limit).map((entry, i) => <div key={i} className="space-y-1 border-t py-2">
       <p>{entry.date} {entry.time} {entry.zone || '(zone unknown)'} · {entry.kind} · {entry.sender} → {entry.recipient || 'Unknown recipient'}</p>
+      <ConversationRoles roles={entry.roles} digest={data.files[entry.references[0].file]?.digest} />
+      {entry.kind === 'call' && entry.reported_outcome && <p>Reported status · {entry.reported_outcome}</p>}
+      {entry.excluded_call && <p className="font-medium">{entry.excluded_call}</p>}
+      {entry.call_review && match.confirmed_calls && <p>Recipient confirmed by reviewer</p>}
       {entry.reasons.length > 0 && <p>Excluded · {entry.reasons.join(', ')}</p>}
       {entry.copies > 0 && <p>Likely overlap · kept once with all sources</p>}
       {entry.references.map((ref, j) => <button key={j} className="block break-all text-left underline"
@@ -185,8 +201,9 @@ export default function IdentityImpact({ caseId, collectionId, openSaved, button
         </div>}
         {delta?.token ? <>
           <p>{delta.previous} → {delta.current} records · {delta.added} added · {delta.removed} removed</p>
+          {delta.additional_sources > 0 && <p>Additional original references · {delta.additional_sources}</p>}
           {delta.changed > 0 && <p>Updated call outcomes · {delta.changed}</p>}
-          {delta.call_outcomes && <p>Calls after recount · {delta.call_outcomes.answered} answered · {delta.call_outcomes.unanswered} unanswered · {delta.call_outcomes.unknown} unknown</p>}
+          {delta.call_outcomes && <p>Calls after recount · {delta.call_outcomes.answered} answered · {delta.call_outcomes.unanswered} unanswered or missed · {delta.call_outcomes.failed || 0} failed · {delta.call_outcomes.unknown} unknown</p>}
           <p>{proposal ? 'Save without the calls awaiting confirmation.' : 'Save the recount as a new chat.'}</p>
           <button className={button} disabled={busy} onClick={() => decide('apply')}>Apply and recount</button>
         </> : preview && !proposal ? <p role="alert">Call details are incomplete. Reopen the preview to check them.</p> : delta && !proposal && <p>The records and call outcomes are up to date.</p>}
