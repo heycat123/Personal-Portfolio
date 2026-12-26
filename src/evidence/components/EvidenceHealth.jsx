@@ -1,3 +1,5 @@
+import GroupAudience from './GroupAudience';
+import ConversationRoles from './ConversationRoles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LargeOriginal from './LargeOriginal';
 import { evidenceApi } from '../services/evidenceApi';
@@ -107,7 +109,11 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
             <span>{file.state === 'failed' ? 'We could not read the communication entries.' : 'Communication check pending.'} Your original is saved.</span>
             <button className={button} disabled={busy} onClick={() => load('retry', file)}>Retry this file</button>
           </div> :
+          file.result.audience ? <GroupAudience data={file.result.audience}
+            source={n => <button className="underline" onClick={() => load('original', file, n)}>Page {n}</button>} /> :
           <>
+            {file.result.unsupported_group && <p role="alert">Group layout unverified. These records are excluded from direct counts.
+              <button className={button} onClick={() => load('original', file, 1)}>Review original</button></p>}
             <p>{file.result.pages} pages · {file.result.observed} source entries · {entries.length} records after matching repeated references</p>
             <p>{file.result.held} set aside for review or context. Search these entries here. Chat counts have not changed.</p>
             <div className="flex flex-wrap gap-2">
@@ -121,6 +127,10 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
               {matches.map(row => <li className="space-y-1 py-3" key={JSON.stringify(row.references)}>
                 <strong>{row.kind} · {row.sender}</strong> {row.stamp.replace('T', ' ')} {row.zone || '(time zone unknown)'}
                 {row.kind === 'call' && <span> · Outcome {row.outcome}</span>}
+                {row.kind !== 'notice' && <>
+                  <p>{row.sender} → {row.recipient || 'Recipient unverified'}</p>
+                  <ConversationRoles roles={row.roles} digest={file.digest} />
+                </>}
                 <p className="line-clamp-2">{row.body}</p>
                 {row.issues.length > 0 && <p className="text-amber-800 dark:text-amber-300">{row.issues.join(' · ')}</p>}
                 <div className="flex flex-wrap gap-2">{row.references.map(ref => <span key={ref.page + '-' + ref.entry}>

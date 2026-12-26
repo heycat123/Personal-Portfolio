@@ -416,6 +416,12 @@ export const evidenceApi = {
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/identity`), {
       ...options, method: 'POST', body: payload,
     }),
+  countAudience: (caseId, collectionId, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/audience`), options),
+  conversationReview: (caseId, collectionId, body, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/conversation-review`), {
+      ...options, method: 'POST', body,
+    }),
   manualIdentity: (caseId, collectionId, body, options) =>
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/manual-identity`), {
       ...options, method: 'POST', body,

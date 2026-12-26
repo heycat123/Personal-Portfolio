@@ -1,3 +1,5 @@
+import GroupAudience from './GroupAudience';
+import ConversationRoles from './ConversationRoles';
 import { useEffect, useRef, useState } from 'react';
 import { useEvidenceAuth } from '../context/AuthContext';
 import { evidenceApi } from '../services/evidenceApi';
@@ -58,7 +60,9 @@ function validPage(data, start, subset) {
     && (start !== 0 || !totals?.[subset] || data.items.length > 0)
     && data.items.every(item => item?.status === 'unavailable'
       || (item?.status === 'available' && item.event_id && ['message', 'call'].includes(item.kind)
-        && (subset === 'all' || subset === item.kind + 's')
+        && (['all', 'held'].includes(subset) || subset === item.kind + 's' ||
+          (subset === 'uncertain' && item.clock && item.clock.earliest !== item.clock.latest) ||
+          (item.kind === 'call' && item.outcome === subset))
         && ['date', 'sender', 'recipient'].every(key => typeof item[key] === 'string')
         && Array.isArray(item.originals) && item.originals.length && item.originals.every(ref => ref?.raw_anchor_id)));
 }
@@ -147,6 +151,109 @@ function PdfOriginal({ source }) {
     {error && <p role="alert">Could not verify this original. Try again.</p>}</div>;
 }
 
+const conversationChoices = {
+  direct: 'Just these two people', group: 'Group conversation', other: 'Different conversation or participants',
+  defer: 'Decide later', undo: 'Undo last decision', reuse: 'Use saved decision',
+};
+const conversationStates = {
+  unknown: 'Needs review', direct: 'Two-person conversation', group: 'Group conversation',
+  other: 'Different conversation or participants', defer: 'Deferred',
+};
+
+function ConversationReview({ caseId, collectionId, onSaved, button }) {
+  const { getAccessToken } = useEvidenceAuth();
+  const [data, setData] = useState(null);
+  const [choice, setChoice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.(), []);
+  function request(body = {}) {
+    pending.current?.();
+    setError('');
+    setBusy(true);
+    pending.current = loadEvidence(getAccessToken,
+      options => evidenceApi.conversationReview(caseId, collectionId, body, options),
+      result => {
+        setData(result);
+        setChoice(body.choice || '');
+        setBusy(false);
+      }, message => { setBusy(false); setData(null); setError(message); });
+  }
+  const { selected, preview } = data || {};
+  const target = data?.conversation_id || data?.latest_chat;
+  return <section aria-label="Conversation review" className="space-y-3">
+    {target ? <div className="space-y-2">
+      <p role="status">{data.latest_chat ? 'A newer answer is available.' : 'Recount saved. This answer is unchanged.'}</p>
+      <button className={button} onClick={() => onSaved(target)}>Open updated answer</button>
+    </div> : <button className={button} disabled={busy} onClick={() => selected ? setData(null) : request()}>
+      {busy ? 'Checking conversation…' : selected ? 'Close conversation review' : 'Review conversation participants'}
+    </button>}
+    {error && <p role="alert">{error} Reopen the review to check the latest decision.</p>}
+    {data?.saved && !target && <p role="status">Decision saved · {conversationStates[data.state]}. The count is unchanged.</p>}
+    {data?.options?.length === 0 && <p>No eligible conversation needs review for these dates.</p>}
+    {selected && <div className="space-y-3 rounded-lg border border-sky-300 bg-sky-50/50 p-4 dark:bg-sky-950/30">
+      {data.options.length > 1 && <select aria-label="Conversation export" disabled={busy} value={selected.upload_id}
+        className="w-full rounded border bg-transparent p-2" onChange={e => request({ upload_id: e.target.value })}>
+        {data.options.map(f => <option key={f.upload_id} value={f.upload_id}>{f.name} · {conversationStates[f.state]} · {f.digest.slice(0, 8)}</option>)}
+      </select>}
+      <p className="break-all text-xs">{selected.name} · {selected.digest.slice(0, 12)} · {conversationStates[selected.state]}</p>
+      <h4 className="font-semibold">{selected.state === 'unknown' ? 'Who was in this conversation?' : 'Conversation participants'}</h4>
+      <p>Names in the export · {selected.names.join(', ')}. Exporting account · {selected.account || 'unknown'}.</p>
+      <p>This choice applies to this export from {selected.start.slice(0, 10)} through {selected.end.slice(0, 10)}.
+        The count covers {data.actor} to {data.recipient}, {data.start} through {data.end} UTC.</p>
+      <p>A read receipt alone doesn’t identify the recipient. Group membership stays unverified.</p>
+      {selected.conflict && <p role="alert">The participants conflict with a two-person conversation. Inspect the original entries before deciding.</p>}
+      <div className="flex flex-wrap gap-2">{data.choices.map(value => <button key={value}
+        className={button + ' aria-pressed:bg-sky-800 aria-pressed:text-white'}
+        aria-pressed={choice === value} disabled={busy}
+        onClick={() => request({ upload_id: selected.upload_id, choice: value })}>{conversationChoices[value]}</button>)}</div>
+      {data.needs_name && <p>A separate name review is required before these records can be added.</p>}
+      <div aria-live="polite">
+        <p className="font-semibold">{preview.previous} → {preview.current} records · {preview.added} added · {preview.removed} removed</p>
+        {preview.breakdown.map(r => <p key={r.status + r.kind + r.direction}>{r.count} {r.kind} · {r.direction === 'forward' ? 'outgoing' : r.direction === 'reverse' ? 'opposite direction' : 'other'} · {r.status}</p>)}
+      </div>
+      <details>
+        <summary className="cursor-pointer font-semibold">Inspect {preview.rows.length} source records</summary>
+        <div className="max-h-80 overflow-y-auto">{preview.rows.map((r, i) => <div className="space-y-1 border-t py-2" key={i}>
+          <p>{r.stamp.replace('T', ' ')} {r.zone || '(zone unknown)'} · {r.kind} · {r.status}</p>
+          <p>{r.sender} → {r.recipient || 'Recipient unverified'}</p>
+          <p>{r.basis === 'exclusive' ? 'Recipient based on the two-person decision' :
+            r.basis === 'provider' ? 'Both participants listed in the original' : 'No verified addressee'}
+            {r.kind === 'call' && ' · ' + r.outcome}</p>
+          {r.viewers.length > 0 && <p>Viewed by {r.viewers.join(', ')}</p>}
+          {r.reasons.length > 0 && <p>{r.reasons.join(' · ')}</p>}
+          {r.references.map(ref => <div key={ref.page + '-' + ref.entry}>Entry {ref.entry}
+            <PdfOriginal source={{ caseId, file: selected, page: ref.page }} /></div>)}
+        </div>)}</div>
+      </details>
+      {choice && <button disabled={busy} className={button + ' font-semibold'}
+        onClick={() => request({ choice, upload_id: selected.upload_id, token: data.token })}>
+        {preview.added || preview.removed ? 'Save decision and recount' : 'Save decision'}
+      </button>}
+    </div>}
+  </section>;
+}
+
+function AudienceQuestion({ caseId, collectionId }) {
+  const { getAccessToken } = useEvidenceAuth();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    return loadEvidence(getAccessToken, opts => evidenceApi.countAudience(caseId, collectionId, opts), setData, setError);
+  }, [open, caseId, collectionId, getAccessToken]);
+  return <div>
+    <button className="rounded border px-3 py-1" aria-expanded={open} onClick={() => { setOpen(!open); setError(''); setData(null); }}>
+      {open ? 'Close group comparison' : 'Which messages were private or sent to a group?'}
+    </button>
+    {open && (error ? <p role="alert">{error}</p> : data ?
+      <GroupAudience data={data} source={n => <PdfOriginal source={{ caseId, file: data.file, page: n }} />} />
+      : <p>Checking the selected export…</p>)}
+  </div>;
+}
+
 export default function SavedCountRecords({ caseId, citation, onRecount, onSaved, busy, reviewOnly = false }) {
   const { getAccessToken } = useEvidenceAuth();
   const [skipped, setSkipped] = useState(false);
@@ -198,9 +305,16 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
         <h3>{original.source.citation_pointer}</h3>
         {original.source.source_record_id ? <>
           {original.source.reviewed_name && <p>Confirmed {original.source.reviewed_side} match: {original.source.reviewed_name}</p>}
-          <p>From {original.source.sender} to {original.source.recipient}</p>
+          <p>From {original.source.sender} to {original.source.recipient || 'unverified recipient'}</p>
+          {original.source.stamp && <p>{original.source.stamp.replace('T', ' ')} {original.source.zone || '(time zone unknown)'}</p>}
+          <ConversationRoles roles={original.source.roles} digest={original.source.file?.digest} confirmed={!!original.source.confirmed_recipient} />
           {original.source.confirmed_recipient && <p>Recipient confirmed by the reviewer. AppClose omitted the recipient.</p>}
-          {original.source.kind === 'call' && <p>Call outcome · {original.source.outcome}</p>}
+          {original.source.kind === 'call' && <>
+            <p>Call outcome · {original.source.outcome}</p>
+            {original.source.occurrence?.timing?.duration && <p>Reported duration · {original.source.occurrence.timing.duration}</p>}
+            {original.source.occurrence?.timing?.ring && <p>Ring wait · {original.source.occurrence.timing.ring}</p>}
+          </>}
+          {original.source.section && <h4 className="font-semibold">{original.source.section}</h4>}
           <p className="whitespace-pre-wrap break-words">{original.source.text}</p>
           {original.source.file && <PdfOriginal source={{ ...original.source, caseId }} />}
           <p className="break-all text-xs">Export {original.source.source_export_id} · Record {original.source.source_record_id}</p>
@@ -212,14 +326,25 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
   }
 
   return <section className="space-y-4 text-sm text-gray-800 dark:text-gray-200">
+    {!reviewOnly && page?.conversation_review && onSaved && <ConversationReview key={caseId + ':' + citation.collection_id}
+      caseId={caseId} collectionId={citation.collection_id} button={button} onSaved={onSaved} />}
+    {!reviewOnly && page?.audience_available && <AudienceQuestion key={caseId + citation.collection_id} caseId={caseId} collectionId={citation.collection_id} />}
     {totals && <h3 className="font-semibold">{totals.calls} calls + {totals.messages} messages = {totals.all} records</h3>}
     <p>We counted each outgoing record once, including replies and unanswered calls. Copies of the same record share one entry.</p>
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       {['all', 'calls', 'messages'].map(value => <button key={value} className={button}
         aria-pressed={subset === value} onClick={() => navigate(value, [0])}>
         {value === 'all' ? 'All' : value === 'calls' ? 'Calls' : 'Messages'}{totals && ' (' + totals[value] + ')'}
       </button>)}
     </div>
+    {page?.subtotals && <div className="flex flex-wrap gap-2" aria-label="Saved subsets">
+      {Object.entries({ answered: 'Answered', unanswered: 'Unanswered or missed', failed: 'Failed',
+        unknown: 'Outcome unknown', uncertain: 'UTC day uncertain', held: 'Held for review' })
+        .filter(([id]) => page.subtotals[id] > 0).map(([id, label]) =>
+          <button key={id} className={button} aria-pressed={subset === id} onClick={() => navigate(id, [0])}>
+            {label} ({page.subtotals[id]})</button>)}
+    </div>}
+    {subset === 'held' && <p>These records are excluded from the total. Check the reason and original for each.</p>}
     {error ? <div role="alert">{error}{' '}
       <button className={button} onClick={() => { setError(false); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !page ? <p>Loading records…</p> : <>
@@ -247,12 +372,15 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
         ? <p key={index}>This record is no longer available.</p>
         : <article className="space-y-1 border-t py-3" key={item.event_id}>
           {item.appclose && <p>AppClose</p>}
-          <h4 className="font-semibold">{item.date} · {item.kind === 'call' ? 'Call' : 'Message'}</h4>
+          <h4 className="font-semibold">{item.clock?.original ?
+            item.clock.original.replace('T', ' ') + ' ' + (item.clock.zone || '(original clock, zone unknown)') : item.date} · {item.kind === 'call' ? 'Call' : 'Message'}</h4>
           <p>From {item.sender} to {item.recipient}</p>
+          {item.reasons?.length > 0 && <p>Held · {item.reasons.join(' · ')}</p>}
           {item.outcome && <p>Call outcome · {item.outcome}</p>}
           {item.confirmed_recipient && <p>Recipient confirmed by the reviewer{Number.isInteger(item.ring_seconds) && <> · Rang for {item.ring_seconds}s</>} · Cancelled by caller</p>}
           {item.originals.map((ref, position) => <button key={ref.raw_anchor_id} className={button}
-            onClick={() => setOriginal({ ref })}>Open original {item.originals.length > 1 ? position + 1 : ''}</button>)}
+            onClick={() => setOriginal({ ref })}>Open original {item.originals.length > 1 ? position + 1 : ''}
+              {ref.section && <span> · {ref.section} · page {ref.page}, entry {ref.entry}</span>}</button>)}
         </article>)}
       <div className="flex justify-between">
         <button className={button} disabled={pages.length === 1} onClick={() => navigate(subset, pages.slice(0, -1))}>Previous</button>
