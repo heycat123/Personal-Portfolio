@@ -6,6 +6,11 @@ function Thread({ thread, source, recipient }) {
     e.target === filter && (filter !== 'private' || e.recipient === recipient)));
   return <section className="space-y-2 rounded border p-3">
     <h4 className="font-semibold">{thread.name} · {thread.boundary} {source(thread.page)}</h4>
+    {thread.membership == null ? <p>Complete membership is unknown.</p> :
+      <div>Documented membership · UTC
+        {!thread.membership.length && <p>No members listed.</p>}
+        {thread.membership.map((m, i) => <p key={i}>{m.name} · {m.joined} to {m.left || 'no departure recorded'} {source(m.page)}</p>)}
+      </div>}
     {recipient && <div className="flex flex-wrap gap-2">
       {['all', 'group', 'private'].map((kind, i) => <button key={kind} className="rounded border px-2 py-1 aria-pressed:font-bold"
         aria-pressed={filter === kind} onClick={() => setFilter(kind)}>

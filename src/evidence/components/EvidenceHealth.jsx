@@ -1,3 +1,5 @@
+import { HealthReview } from './ConversationReview';
+import AppCloseDiscovery from './AppCloseDiscovery';
 import GroupAudience from './GroupAudience';
 import ConversationRoles from './ConversationRoles';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -112,6 +114,10 @@ export default function EvidenceHealth({ caseId, connection, getAccessToken }) {
           file.result.audience ? <GroupAudience data={file.result.audience}
             source={n => <button className="underline" onClick={() => load('original', file, n)}>Page {n}</button>} /> :
           <>
+            {file.result.discovery && <HealthReview key={caseId + file.upload_id + file.digest}
+              caseId={caseId} file={file} getAccessToken={getAccessToken} />}
+            <AppCloseDiscovery key={file.digest} data={file.result.discovery}
+              source={n => <button className="underline" onClick={() => load('original', file, n)}>Page {n}</button>} />
             {file.result.unsupported_group && <p role="alert">Group layout unverified. These records are excluded from direct counts.
               <button className={button} onClick={() => load('original', file, 1)}>Review original</button></p>}
             <p>{file.result.pages} pages · {file.result.observed} source entries · {entries.length} records after matching repeated references</p>
