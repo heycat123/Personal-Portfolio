@@ -418,6 +418,12 @@ export const evidenceApi = {
     }),
   countAudience: (caseId, collectionId, options) =>
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/audience`), options),
+  linkedReviews: (caseId, file, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(file.upload_id)}/linked-reviews?digest=${encodeURIComponent(file.digest)}`), options),
+  conversationPreview: (caseId, collectionId, file, body, options) =>
+    request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/conversation-preview?digest=${encodeURIComponent(file.digest)}`), {
+      ...options, method: 'POST', body: { ...body, upload_id: file.upload_id },
+    }),
   conversationReview: (caseId, collectionId, body, options) =>
     request(casePath(caseId, `/query/counts/${encodeURIComponent(collectionId)}/conversation-review`), {
       ...options, method: 'POST', body,

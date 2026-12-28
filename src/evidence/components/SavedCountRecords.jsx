@@ -1,3 +1,6 @@
+import ConversationReview, { PdfOriginal } from './ConversationReview';
+import loadEvidence from './loadEvidence';
+import AppCloseDiscovery from './AppCloseDiscovery';
 import GroupAudience from './GroupAudience';
 import ConversationRoles from './ConversationRoles';
 import { useEffect, useRef, useState } from 'react';
@@ -23,29 +26,6 @@ function OriginalRecord({ text }) {
       <pre className="whitespace-pre-wrap break-words text-sm">{text}</pre>
     </details>
   </div>;
-}
-
-// Start the deadline before sign-in. An unresponsive identity provider must also be retryable.
-function loadEvidence(getToken, request, success, fail) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const timer = setTimeout(() => {
-    controller.abort();
-    fail('This took too long. Check your connection and try again.');
-  }, 15000);
-  Promise.resolve().then(getToken).then(token => {
-    if (!signal.aborted) return request({ token, signal });
-  }).then(result => {
-    if (!signal.aborted) success(result?.data);
-  }).catch(error => {
-    if (signal.aborted) return;
-    if (error.status === 409) return fail('The evidence or match changed. Recount before reviewing again.');
-    if (error.status === 403) return fail('You do not have permission to do this.');
-    fail(error.status === 404
-      ? 'This evidence is no longer available to you.'
-      : 'We could not load the evidence. Please try again.');
-  }).finally(() => clearTimeout(timer));
-  return () => { clearTimeout(timer); controller.abort(); };
 }
 
 function validPage(data, start, subset) {
@@ -113,125 +93,6 @@ function IdentityReview({ reviewOnly, review, caseId, collectionId, onRecount, t
     </>}
     {' '}<button className={button} disabled={saving} onClick={onSkip}>Skip</button>
     {error && <p role="alert">{error} Reopen this count to check the decision before trying again.</p>}
-  </section>;
-}
-
-function PdfOriginal({ source }) {
-  const { getAccessToken } = useEvidenceAuth();
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  async function open() {
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    setError(false);
-    const timer = setTimeout(() => controller.abort(), 30000);
-    try {
-      const token = await getAccessToken();
-      const { blob } = await evidenceApi.integrationOriginal(source.caseId, source.file, { token, signal: controller.signal });
-      if (!blob?.size || controller.signal.aborted) throw new Error();
-      const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
-      const link = document.createElement('a');
-      link.href = url + '#page=' + source.page;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch {
-      setError(true);
-    } finally {
-      clearTimeout(timer);
-      setBusy(false);
-    }
-  }
-  return <div><button className="underline" disabled={busy} onClick={open}>
-    {busy ? 'Checking PDF…' : 'Open AppClose PDF on page ' + source.page}</button>
-    {error && <p role="alert">Could not verify this original. Try again.</p>}</div>;
-}
-
-const conversationChoices = {
-  direct: 'Just these two people', group: 'Group conversation', other: 'Different conversation or participants',
-  defer: 'Decide later', undo: 'Undo last decision', reuse: 'Use saved decision',
-};
-const conversationStates = {
-  unknown: 'Needs review', direct: 'Two-person conversation', group: 'Group conversation',
-  other: 'Different conversation or participants', defer: 'Deferred',
-};
-
-function ConversationReview({ caseId, collectionId, onSaved, button }) {
-  const { getAccessToken } = useEvidenceAuth();
-  const [data, setData] = useState(null);
-  const [choice, setChoice] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(null);
-  useEffect(() => () => pending.current?.(), []);
-  function request(body = {}) {
-    pending.current?.();
-    setError('');
-    setBusy(true);
-    pending.current = loadEvidence(getAccessToken,
-      options => evidenceApi.conversationReview(caseId, collectionId, body, options),
-      result => {
-        setData(result);
-        setChoice(body.choice || '');
-        setBusy(false);
-      }, message => { setBusy(false); setData(null); setError(message); });
-  }
-  const { selected, preview } = data || {};
-  const target = data?.conversation_id || data?.latest_chat;
-  return <section aria-label="Conversation review" className="space-y-3">
-    {target ? <div className="space-y-2">
-      <p role="status">{data.latest_chat ? 'A newer answer is available.' : 'Recount saved. This answer is unchanged.'}</p>
-      <button className={button} onClick={() => onSaved(target)}>Open updated answer</button>
-    </div> : <button className={button} disabled={busy} onClick={() => selected ? setData(null) : request()}>
-      {busy ? 'Checking conversation…' : selected ? 'Close conversation review' : 'Review conversation participants'}
-    </button>}
-    {error && <p role="alert">{error} Reopen the review to check the latest decision.</p>}
-    {data?.saved && !target && <p role="status">Decision saved · {conversationStates[data.state]}. The count is unchanged.</p>}
-    {data?.options?.length === 0 && <p>No eligible conversation needs review for these dates.</p>}
-    {selected && <div className="space-y-3 rounded-lg border border-sky-300 bg-sky-50/50 p-4 dark:bg-sky-950/30">
-      {data.options.length > 1 && <select aria-label="Conversation export" disabled={busy} value={selected.upload_id}
-        className="w-full rounded border bg-transparent p-2" onChange={e => request({ upload_id: e.target.value })}>
-        {data.options.map(f => <option key={f.upload_id} value={f.upload_id}>{f.name} · {conversationStates[f.state]} · {f.digest.slice(0, 8)}</option>)}
-      </select>}
-      <p className="break-all text-xs">{selected.name} · {selected.digest.slice(0, 12)} · {conversationStates[selected.state]}</p>
-      <h4 className="font-semibold">{selected.state === 'unknown' ? 'Who was in this conversation?' : 'Conversation participants'}</h4>
-      <p>Names in the export · {selected.names.join(', ')}. Exporting account · {selected.account || 'unknown'}.</p>
-      <p>This choice applies to this export from {selected.start.slice(0, 10)} through {selected.end.slice(0, 10)}.
-        The count covers {data.actor} to {data.recipient}, {data.start} through {data.end} UTC.</p>
-      <p>A read receipt alone doesn’t identify the recipient. Group membership stays unverified.</p>
-      {selected.conflict && <p role="alert">The participants conflict with a two-person conversation. Inspect the original entries before deciding.</p>}
-      <div className="flex flex-wrap gap-2">{data.choices.map(value => <button key={value}
-        className={button + ' aria-pressed:bg-sky-800 aria-pressed:text-white'}
-        aria-pressed={choice === value} disabled={busy}
-        onClick={() => request({ upload_id: selected.upload_id, choice: value })}>{conversationChoices[value]}</button>)}</div>
-      {data.needs_name && <p>A separate name review is required before these records can be added.</p>}
-      <div aria-live="polite">
-        <p className="font-semibold">{preview.previous} → {preview.current} records · {preview.added} added · {preview.removed} removed</p>
-        {preview.breakdown.map(r => <p key={r.status + r.kind + r.direction}>{r.count} {r.kind} · {r.direction === 'forward' ? 'outgoing' : r.direction === 'reverse' ? 'opposite direction' : 'other'} · {r.status}</p>)}
-      </div>
-      <details>
-        <summary className="cursor-pointer font-semibold">Inspect {preview.rows.length} source records</summary>
-        <div className="max-h-80 overflow-y-auto">{preview.rows.map((r, i) => <div className="space-y-1 border-t py-2" key={i}>
-          <p>{r.stamp.replace('T', ' ')} {r.zone || '(zone unknown)'} · {r.kind} · {r.status}</p>
-          <p>{r.sender} → {r.recipient || 'Recipient unverified'}</p>
-          <p>{r.basis === 'exclusive' ? 'Recipient based on the two-person decision' :
-            r.basis === 'provider' ? 'Both participants listed in the original' : 'No verified addressee'}
-            {r.kind === 'call' && ' · ' + r.outcome}</p>
-          {r.viewers.length > 0 && <p>Viewed by {r.viewers.join(', ')}</p>}
-          {r.reasons.length > 0 && <p>{r.reasons.join(' · ')}</p>}
-          {r.references.map(ref => <div key={ref.page + '-' + ref.entry}>Entry {ref.entry}
-            <PdfOriginal source={{ caseId, file: selected, page: ref.page }} /></div>)}
-        </div>)}</div>
-      </details>
-      {choice && <button disabled={busy} className={button + ' font-semibold'}
-        onClick={() => request({ choice, upload_id: selected.upload_id, token: data.token })}>
-        {preview.added || preview.removed ? 'Save decision and recount' : 'Save decision'}
-      </button>}
-    </div>}
   </section>;
 }
 
@@ -307,6 +168,8 @@ export default function SavedCountRecords({ caseId, citation, onRecount, onSaved
           {original.source.reviewed_name && <p>Confirmed {original.source.reviewed_side} match: {original.source.reviewed_name}</p>}
           <p>From {original.source.sender} to {original.source.recipient || 'unverified recipient'}</p>
           {original.source.stamp && <p>{original.source.stamp.replace('T', ' ')} {original.source.zone || '(time zone unknown)'}</p>}
+          <AppCloseDiscovery data={original.source.discovery} key={original.source.file?.digest}
+            source={n => <PdfOriginal source={{ ...original.source, caseId, page: n }} />} />
           <ConversationRoles roles={original.source.roles} digest={original.source.file?.digest} confirmed={!!original.source.confirmed_recipient} />
           {original.source.confirmed_recipient && <p>Recipient confirmed by the reviewer. AppClose omitted the recipient.</p>}
           {original.source.kind === 'call' && <>
