@@ -195,7 +195,7 @@ export default function ConversationReview({ caseId, collectionId, onSaved, file
         setChoice(body.choice || '');
         setData(result);
         setBusy(false);
-      }, message => { setBusy(false); setData(null); setError(message); });
+      }, message => { setBusy(false); setData(null); setError(message); }, 45000);
   }
   const { selected, preview, choices = [], discovery } = data || {};
   const target = data?.conversation_id || data?.latest_chat;

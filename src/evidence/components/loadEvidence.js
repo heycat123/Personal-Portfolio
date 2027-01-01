@@ -1,11 +1,11 @@
 // Start the deadline before sign-in. An unresponsive identity provider must also be retryable.
-export default function loadEvidence(getToken, request, success, fail) {
+export default function loadEvidence(getToken, request, success, fail, timeoutMs = 15000) {
   const controller = new AbortController();
   const { signal } = controller;
   const timer = setTimeout(() => {
     controller.abort();
     fail('This took too long. Check your connection and try again.');
-  }, 15000);
+  }, timeoutMs);
   Promise.resolve().then(getToken).then(token => {
     if (!signal.aborted) return request({ token, signal });
   }).then(result => {
